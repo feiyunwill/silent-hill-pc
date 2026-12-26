@@ -24,7 +24,11 @@ void* address_in(HMODULE module, const char* name) {
 
 SharedLibrary SharedLibrary::open(const char* path) {
     SharedLibrary library;
-    library.handle_ = ::LoadLibraryA(path);
+    // The path is UTF-8: LoadLibraryA would read it in the system's code page.
+    wchar_t wide[1024];
+    if (::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, 1024) > 0) {
+        library.handle_ = ::LoadLibraryW(wide);
+    }
     return library;
 }
 

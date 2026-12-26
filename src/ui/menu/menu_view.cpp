@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -238,7 +239,7 @@ PortraitPicture row_picture(const std::string& key) {
         char host[1024];
         std::vector<std::uint8_t> bytes;
         if (ShVfs_FindDataFile(path.c_str(), host, sizeof(host)) != 0) {
-            std::ifstream in(host, std::ios::binary);
+            std::ifstream in(std::filesystem::path(host), std::ios::binary);
             bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
         }
         if (bytes.empty()) {

@@ -45,6 +45,7 @@
 #include "engine/world/world.h"
 #include "features/hud/overlay_text.h"
 #include "formats/common/json.h"
+#include "formats/common/open_file.h"
 #include "formats/png/sh_png.h"
 #include "i18n/localization.h"
 #include "render/overlay/overlay.h"
@@ -608,7 +609,7 @@ std::vector<std::string> drawn_map_export_pictures(const std::string& stem) {
         }
         const Result<std::vector<std::uint8_t>> png = sh::png::encode(image, 6);
         const std::string path = stem + "_" + drawn_map_floor_name(rules().style, floor) + ".png";
-        if (std::FILE* f = png ? std::fopen(path.c_str(), "wb") : nullptr) {
+        if (std::FILE* f = png ? sh::open_file(path.c_str(), "wb") : nullptr) {
             std::fwrite(png.value().data(), 1, png.value().size(), f);
             std::fclose(f);
             written.push_back(path);
@@ -785,7 +786,7 @@ void draw_drawn_map() {
             file = std::string(ShGameData_Path()) + "/" + style.paper;
         }
         std::vector<std::uint8_t> bytes;
-        if (std::FILE* f = std::fopen(file.c_str(), "rb")) {
+        if (std::FILE* f = sh::open_file(file.c_str(), "rb")) {
             std::uint8_t chunk[65536];
             std::size_t n = 0;
             while ((n = std::fread(chunk, 1, sizeof(chunk), f)) > 0) {

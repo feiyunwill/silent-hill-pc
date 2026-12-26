@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "engine/log/log.h"
 #include "engine/manifest/map_manifest.h"
+#include "formats/common/open_file.h"
 
 #include <algorithm>
 #include <cctype>
@@ -437,7 +438,7 @@ bool Logger::start_file(const std::filesystem::path& exe_dir)
 
     // Append mode: stdout/stderr are redirected into the same file with "a",
     // and O_APPEND on both keeps one writer from overwriting the other.
-    std::FILE* f = std::fopen(path.string().c_str(), "a");
+    std::FILE* f = sh::open_file(path.string().c_str(), "a");
     if (!f)
         return false;
     // Fully buffered: per-line flushing halved the frame rate under heavy
@@ -490,7 +491,7 @@ bool Logger::open_net_file()
     std::filesystem::create_directories(dir, ec);
     rotate_logs(dir, kKeepLogFiles, "net-");
     const std::filesystem::path path = new_log_path(dir, "net-");
-    std::FILE* f = std::fopen(path.string().c_str(), "a");
+    std::FILE* f = sh::open_file(path.string().c_str(), "a");
     if (!f)
         return false;
     {
@@ -531,7 +532,7 @@ std::string Logger::dump_net_ring(std::string_view why)
     std::filesystem::create_directories(dir, ec);
     rotate_logs(dir, kKeepLogFiles, "net-drop-");
     const std::filesystem::path path = new_log_path(dir, "net-drop-");
-    std::FILE* f = std::fopen(path.string().c_str(), "w");
+    std::FILE* f = sh::open_file(path.string().c_str(), "w");
     if (!f)
         return {};
     std::fprintf(f, "# the multiplayer session ended: %.*s\n# the last %zu network lines, oldest first\n",

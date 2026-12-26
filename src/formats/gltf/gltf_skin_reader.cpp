@@ -1,9 +1,14 @@
 #include "formats/gltf/gltf_skin_reader.h"
 
+#include "formats/common/background_read.h"
 #include "formats/gltf/cgltf_prefixed.h"
 
+#include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <optional>
+#include <vector>
 
 namespace sh::gltf {
 namespace {
@@ -11,6 +16,24 @@ namespace {
 struct DataDeleter {
     void operator()(cgltf_data* d) const { cgltf_free(d); }
 };
+
+// cgltf's own file reading is an fopen, which does not take a UTF-8 path on Windows.
+cgltf_result read_file(const cgltf_memory_options*, const cgltf_file_options*, const char* path, cgltf_size* size,
+                       void** data) {
+    const std::optional<std::vector<std::uint8_t>> bytes = sh::read_whole_file(path);
+    if (!bytes) return cgltf_result_file_not_found;
+    // The caller of a .bin names the size it needs; 0 asks for the whole file.
+    const cgltf_size wanted = size != nullptr && *size != 0 ? *size : bytes->size();
+    if (bytes->size() < wanted) return cgltf_result_io_error;
+    void* const copy = std::malloc(wanted != 0 ? wanted : 1);
+    if (copy == nullptr) return cgltf_result_out_of_memory;
+    if (wanted != 0) std::memcpy(copy, bytes->data(), wanted);
+    if (size != nullptr) *size = wanted;
+    *data = copy;
+    return cgltf_result_success;
+}
+
+void release_file(const cgltf_memory_options*, const cgltf_file_options*, void* data, cgltf_size) { std::free(data); }
 
 std::string text(const char* s) {
     return s ? std::string(s) : std::string();
@@ -71,6 +94,8 @@ Result<SkinnedGltf> read_skinned_gltf(const std::filesystem::path& file) {
     const std::string path = file.string();
     cgltf_options options;
     std::memset(&options, 0, sizeof options);
+    options.file.read = &read_file;
+    options.file.release = &release_file;
     cgltf_data* raw = nullptr;
     if (cgltf_parse_file(&options, path.c_str(), &raw) != cgltf_result_success) {
         return Out::fail("cannot be parsed as glTF");

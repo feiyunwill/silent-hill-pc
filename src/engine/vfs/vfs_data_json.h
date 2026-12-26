@@ -4,6 +4,7 @@
 #pragma once
 
 #include "engine/vfs/vfs_c.h"
+#include "formats/common/open_file.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -23,7 +24,7 @@ inline std::optional<std::string> ShVfs_ReadDataJsonText(const char* relative, c
     if (fallback_dir == nullptr || relative == nullptr) {
         return std::nullopt;
     }
-    std::FILE* f = std::fopen((std::string(fallback_dir) + "/" + relative).c_str(), "rb");
+    std::FILE* f = sh::open_file((std::string(fallback_dir) + "/" + relative).c_str(), "rb");
     if (f == nullptr) {
         return std::nullopt;
     }

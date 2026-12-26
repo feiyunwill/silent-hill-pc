@@ -1,6 +1,7 @@
 #include "engine/world/world.h"
 
 #include "engine/world/cell_grid.h"
+#include "formats/common/open_file.h"
 
 #include <cctype>
 #include <cstdio>
@@ -249,7 +250,7 @@ FileReader path_file_reader(PathFinder find) {
         if (find == nullptr || !find(std::string(relative).c_str(), path, sizeof(path))) {
             return std::nullopt;
         }
-        std::FILE* f = std::fopen(path, "rb");
+        std::FILE* f = sh::open_file(path, "rb");
         if (f == nullptr) {
             return std::nullopt;
         }

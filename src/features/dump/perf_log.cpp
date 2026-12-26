@@ -7,6 +7,7 @@
 #include "engine/config/pc_config.h"
 #include "engine/log/sh_log.h"
 #include "features/dump/perf_recorder.h"
+#include "formats/common/open_file.h"
 #include "platform/process_stats.h"
 #include "platform/sh_platform.h"
 #include "render/gpu/renderer.h"
@@ -52,7 +53,7 @@ double gpu_clock_mhz() {
     if (read_at != 0 && now - read_at < 50) return mhz;
     read_at = now;
     for (int i = source < 0 ? 0 : source; i < static_cast<int>(std::size(kFiles)); ++i) {
-        std::FILE* f = std::fopen(kFiles[i], "r");
+        std::FILE* f = sh::open_file(kFiles[i], "r");
         if (f == nullptr) {
             if (source >= 0) break;
             continue;

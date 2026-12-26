@@ -15,6 +15,7 @@
 #include "engine/maps/map_runtime.h"
 #include "engine/vfs/vfs_c.h"
 #include "engine/world/world_atmosphere.h"
+#include "formats/common/open_file.h"
 #include "formats/png/palette_variant.h"
 #include "render/frame/frame.h"
 #include "render/scene/area_cells.h"
@@ -36,7 +37,7 @@ constexpr int kTextureLookahead = 2;
 std::optional<std::vector<std::uint8_t>> read_gamedata_file(const std::string& relative) {
     char path[1024];
     if (!ShVfs_FindDataFile(relative.c_str(), path, sizeof(path))) return std::nullopt;
-    std::FILE* f = std::fopen(path, "rb");
+    std::FILE* f = sh::open_file(path, "rb");
     if (f == nullptr) return std::nullopt;
     std::vector<std::uint8_t> bytes;
     std::uint8_t chunk[65536];

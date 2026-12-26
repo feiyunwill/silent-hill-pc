@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -1366,7 +1367,7 @@ void read_layouts() {
     Layouts& l = s_layouts;
     if (l.read) return;
     l.read = true;
-    std::ifstream in(layouts_path(), std::ios::binary);
+    std::ifstream in(std::filesystem::path(layouts_path()), std::ios::binary);
     if (!in) return;
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     Result<json::Value> root = json::parse(text);
@@ -1409,7 +1410,7 @@ void write_layouts() {
         list.array_mut().push_back(std::move(v));
     }
     root.set("presets", std::move(list));
-    std::ofstream out(layouts_path(), std::ios::binary | std::ios::trunc);
+    std::ofstream out(std::filesystem::path(layouts_path()), std::ios::binary | std::ios::trunc);
     out << json::write(root, true) << '\n';
     if (!out) SH_WARN("[EDITOR] %s: not written", layouts_path().c_str());
 }
@@ -1447,11 +1448,11 @@ bool keep_old_layout(bool found) {
     Layouts& l = s_layouts;
     if (l.version >= kLayoutVersion) return found;
     if (found) {
-        std::ifstream in(host().layout_path, std::ios::binary);
+        std::ifstream in(std::filesystem::path(host().layout_path), std::ios::binary);
         LayoutPreset p{kOldLayout, {(std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()}, {}};
         if (!p.ini.empty() && find_layout(kOldLayout) == nullptr) {
             // Which panels were open then stands in the map editor's own settings.
-            std::ifstream kept(std::string(PcPaths_ExeDir()) + "/map_editor.json", std::ios::binary);
+            std::ifstream kept(std::filesystem::path(PcPaths_ExeDir()) / "map_editor.json", std::ios::binary);
             const std::string text((std::istreambuf_iterator<char>(kept)), std::istreambuf_iterator<char>());
             if (const Result<json::Value> root = json::parse(text); root && root.value().is_object()) {
                 const json::Value* ui = root.value().find("interface");

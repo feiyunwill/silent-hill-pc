@@ -78,6 +78,7 @@
 #include "i18n/localization.h"
 #include "i18n/text_bridge.h"
 #include "features/hud/achievement_popup.h"
+#include "formats/common/open_file.h"
 #include "input/camera_style.h"
 #include "input/pad.h"
 #include "input/touch/touch_controls.h"
@@ -319,7 +320,7 @@ std::optional<int> quick_setup(const sh::app::CommandLine& args, const std::stri
             texts.push_back(value.c_str());
         }
         sh::config::save_values(keys.data(), texts.data(), static_cast<int>(keys.size()));
-    } else if (FILE* f = std::fopen(config.c_str(), "w")) {
+    } else if (FILE* f = sh::open_file(config.c_str(), "w")) {
         const std::string text = qs::new_config_text(values, sh::config::kConfigVersion);
         std::fwrite(text.data(), 1, text.size(), f);
         std::fclose(f);
@@ -483,7 +484,7 @@ void apply_picture_settings() {
 
 // Points a standard stream at a file or device. One that cannot be reopened is lost: only stray output went there.
 bool redirect(std::FILE* stream, const char* path, const char* mode, bool unbuffered = true) {
-    if (std::freopen(path, mode, stream) == nullptr) {
+    if (sh::reopen_file(path, mode, stream) == nullptr) {
         return false;
     }
     if (unbuffered) {

@@ -6,6 +6,7 @@
 #include "engine/app/pc_paths.h"
 #include "engine/loader/shared_library.h"
 #include "engine/log/sh_log.h"
+#include "formats/common/open_file.h"
 
 #include <SDL3/SDL.h>
 
@@ -70,7 +71,7 @@ sh::loader::SharedLibrary open_library(Library library, int major) {
     // bare name never looks there, so that file is opened by its full path.
     if (const char* exe_folder = PcPaths_BinDir(); exe_folder != nullptr && exe_folder[0] != '\0') {
         const std::string beside = std::string(exe_folder) + names.front();
-        if (std::FILE* file = std::fopen(beside.c_str(), "rb")) {
+        if (std::FILE* file = sh::open_file(beside.c_str(), "rb")) {
             std::fclose(file);
             if (sh::loader::SharedLibrary handle = sh::loader::SharedLibrary::open(beside.c_str())) return handle;
         }

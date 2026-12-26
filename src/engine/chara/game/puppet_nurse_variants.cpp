@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -46,7 +47,7 @@ std::int32_t field(const sh::json::Value& v, const char* name) {
 // A broken or missing file leaves the entries zero and is reported, as the clip tables report theirs.
 void puppet_nurse_variants_load() {
     const std::string path = std::string(ShGameData_Path()) + "/chara/PuppetNurse/variants.json";
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in(std::filesystem::path(path), std::ios::binary);
     if (!in) {
         SH_ERR("[PNURSE] %s cannot be read: the shipped gamedata/ is incomplete", path.c_str());
         return;

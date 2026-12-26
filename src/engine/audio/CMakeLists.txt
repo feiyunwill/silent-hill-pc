@@ -42,7 +42,7 @@ target_compile_options(sh_audio PRIVATE
 
 # sh-music: one song to a WAV with adjustable render settings (modding, comparisons with the game's output).
 add_executable(sh-music render_main.cpp)
-target_link_libraries(sh-music PRIVATE sh_audio)
+target_link_libraries(sh-music PRIVATE sh_audio sh_common)
 target_compile_options(sh-music PRIVATE
     $<$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>,$<CXX_COMPILER_ID:AppleClang>>:-Wall -Wextra -Wpedantic>)
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "engine/audio/voice_clip.h"
+#include "formats/common/open_file.h"
 
 #include "formats/convert/audio/ogg_opus.h"
 
@@ -105,7 +106,7 @@ Result<VoiceClip> parse_voice_wav(std::span<const std::uint8_t> file) {
 
 Result<VoiceClip> load_voice_wav(const std::filesystem::path& path) {
     using R = Result<VoiceClip>;
-    std::FILE* file = std::fopen(path.string().c_str(), "rb");
+    std::FILE* file = sh::open_file(path.string().c_str(), "rb");
     if (file == nullptr) return R::fail("");
     std::vector<std::uint8_t> bytes;
     std::uint8_t block[65536];

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "formats/common/background_read.h"
+#include "formats/common/open_file.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -62,7 +63,7 @@ Workers& workers() {
 void run_in_background(std::function<void()> work) { workers().post(std::move(work)); }
 
 std::optional<std::vector<std::uint8_t>> read_whole_file(const std::string& path) {
-    std::FILE* f = std::fopen(path.c_str(), "rb");
+    std::FILE* f = sh::open_file(path.c_str(), "rb");
     if (f == nullptr) return std::nullopt;
     std::vector<std::uint8_t> bytes;
     if (std::fseek(f, 0, SEEK_END) == 0) {

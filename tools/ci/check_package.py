@@ -73,6 +73,10 @@ REQUIRED = {
 PLATFORMS = ("linux", "windows", "macos")
 
 
+# The folder an archive is checked in: a player's path may have any letters (Russian, Turkish, Chinese, Arabic).
+ANY_LETTERS = "\u0418\u0433\u0440\u044b \u0131\u011f \u6e38\u620f \u0644\u0639\u0628\u0629"
+
+
 def fail(message):
     print("check_package: " + message, file=sys.stderr)
     sys.exit(1)
@@ -247,6 +251,8 @@ def run_smoke(root, platform):
             fail("--run needs wine for a Windows package")
         command = [wine, exe]
         env.setdefault("WINEDEBUG", "-all")
+        # Under the C locale wine cannot name a file with a letter outside ASCII, and the folder has them.
+        env["LC_ALL"] = "C.UTF-8"
     else:
         # Only what the package brings and the system has: no library path of the build machine.
         for name in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH", "DYLD_FRAMEWORK_PATH"):
@@ -260,11 +266,19 @@ def run_smoke(root, platform):
         if "Silent Hill PC" not in result.stdout:
             fail(f"{option} did not print the engine version:\n{result.stdout}{result.stderr}")
         print(f"check_package: {option}: {result.stdout.strip().splitlines()[-1 if option == '--version' else 0]}")
+    if platform == "windows":
+        # The first start makes config.cfg from config.default.cfg, then ends for want of a disc image. In a folder
+        # whose letters the code page lacks it once did neither read nor write that file.
+        subprocess.run(command + ["--dialogs-to-console", "--quit-after-import"], cwd=root, env=env,
+                       capture_output=True, text=True, timeout=300, check=False)
+        if not os.path.isfile(os.path.join(root, "config.cfg")):
+            fail(f"the first start in {ascii(os.path.basename(os.path.dirname(root)))} made no config.cfg")
+        print("check_package: the first start made config.cfg in a folder with letters of several alphabets")
 
 
 def check(target, platform, run):
     with tempfile.TemporaryDirectory(prefix="sh-package-check-") as scratch:
-        root = target if os.path.isdir(target) else unpack(target, scratch)
+        root = target if os.path.isdir(target) else unpack(target, os.path.join(scratch, ANY_LETTERS))
         errors = []
 
         for rel in REQUIRED["common"] + REQUIRED[platform]:

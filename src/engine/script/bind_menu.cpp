@@ -10,6 +10,7 @@
 #include "engine/script/bind_coop.h"
 #include "engine/script/bind_mods.h"
 #include "engine/script/bind_config.h"
+#include "engine/script/load_chunk.h"
 #include "engine/script/lua_values.h"
 #include "engine/script/mod_settings.h"
 
@@ -1049,7 +1050,7 @@ std::vector<fs::path> lua_files(const fs::path& dir) {
 
 void run_file(MenuState& st, const fs::path& file) {
     lua_State* L = st.L;
-    if (luaL_loadfilex(L, file.string().c_str(), "t") != LUA_OK) {  // no binary chunks from mods
+    if (load_text_chunk(L, file.string().c_str()) != LUA_OK) {  // no binary chunks from mods
         st.say(1, file.generic_string() + ": " + (lua_tostring(L, -1) ? lua_tostring(L, -1) : "load error") +
                       " (file skipped)");
         lua_pop(L, 1);

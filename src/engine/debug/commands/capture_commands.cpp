@@ -12,6 +12,7 @@
 #include "engine/debug/overlay/debug_overlay.h"
 #include "engine/platform/window.h"
 #include "features/dump/game_dump.h"
+#include "formats/common/open_file.h"
 #include "render/gpu/device_host.h"
 #include "render/gpu/frame_driver.h"
 #include "render/gpu/renderer.h"
@@ -75,7 +76,7 @@ public:
 
 private:
     void write() {
-        std::FILE* index = std::fopen((prefix_ + ".txt").c_str(), "w");
+        std::FILE* index = sh::open_file((prefix_ + ".txt").c_str(), "w");
         for (std::size_t i = 0; i < frames_.size(); ++i) {
             char number[16];
             std::snprintf(number, sizeof(number), "%03d", static_cast<int>(i));

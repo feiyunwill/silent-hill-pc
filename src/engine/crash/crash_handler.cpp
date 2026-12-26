@@ -78,6 +78,10 @@ struct Setup {
     char crash_file[1024] = {};
     char crash_dir[1024] = {};
     char build[128] = {};
+#ifdef _WIN32
+    wchar_t wide_crash_file[1024] = {};  // the two paths as Windows takes them, made ready before a crash
+    wchar_t wide_crash_dir[1024] = {};
+#endif
 };
 Setup g_setup;
 
@@ -244,9 +248,9 @@ public:
             add(reinterpret_cast<HANDLE>(_get_osfhandle(log.descriptor)));
         } else if (g_setup.crash_file[0] != '\0') {
             if (g_setup.crash_dir[0] != '\0') {
-                CreateDirectoryA(g_setup.crash_dir, nullptr);
+                CreateDirectoryW(g_setup.wide_crash_dir, nullptr);
             }
-            opened_ = CreateFileA(g_setup.crash_file, FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
+            opened_ = CreateFileW(g_setup.wide_crash_file, FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
                                   FILE_ATTRIBUTE_NORMAL, nullptr);
             add(opened_);
         }
@@ -286,14 +290,19 @@ private:
 // "<module file>+0x<offset>" of a code address, or "?" outside every loaded module.
 void append_place(ReportLine& line, DWORD64 address) noexcept {
     HMODULE module = nullptr;
-    char path[MAX_PATH];
+    wchar_t wide[MAX_PATH];
+    char path[3 * MAX_PATH];
     if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                             reinterpret_cast<LPCSTR>(static_cast<std::uintptr_t>(address)), &module) ||
-        module == nullptr || GetModuleFileNameA(module, path, sizeof(path)) == 0) {
+        module == nullptr || GetModuleFileNameW(module, wide, MAX_PATH) == 0) {
         line.text("?");
         return;
     }
-    path[sizeof(path) - 1] = '\0';
+    wide[MAX_PATH - 1] = L'\0';
+    if (WideCharToMultiByte(CP_UTF8, 0, wide, -1, path, sizeof(path), nullptr, nullptr) == 0) {
+        line.text("?");
+        return;
+    }
     std::string_view name = path;
     if (const std::size_t slash = name.find_last_of("\\/"); slash != std::string_view::npos) {
         name.remove_prefix(slash + 1);
@@ -399,6 +408,10 @@ void install(std::string_view crash_file, std::string_view build) {
     remember(g_setup.crash_dir, sizeof(g_setup.crash_dir),
              slash == std::string_view::npos ? std::string_view{} : crash_file.substr(0, slash));
     remember(g_setup.build, sizeof(g_setup.build), build);
+#ifdef _WIN32
+    MultiByteToWideChar(CP_UTF8, 0, g_setup.crash_file, -1, g_setup.wide_crash_file, 1024);
+    MultiByteToWideChar(CP_UTF8, 0, g_setup.crash_dir, -1, g_setup.wide_crash_dir, 1024);
+#endif
     arm();
 }
 

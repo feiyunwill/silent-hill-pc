@@ -10,12 +10,14 @@
 #include "engine/game_state/save_record.h"
 #include "engine/game_state/session.h"
 #include "engine/loop/game_random.h"
+#include "formats/common/open_file.h"
 
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <thread>
@@ -56,7 +58,7 @@ const char* env(const char* name) {
 }
 
 void load_input(const char* path) {
-    std::ifstream f(path, std::ios::binary);
+    std::ifstream f(std::filesystem::path(path), std::ios::binary);
     if (!f)
         fail(std::string(path) + ":0: cannot open input '" + path + "'");
     std::ostringstream text;
@@ -189,14 +191,14 @@ void replay_init() {
     if (end_env != nullptr)
         g_state.end_tick = std::atoi(end_env);
     if (dump_path != nullptr) {
-        g_state.dump = std::fopen(dump_path, "w");
+        g_state.dump = sh::open_file(dump_path, "w");
         if (g_state.dump == nullptr)
             fail(std::string(dump_path) + ":0: cannot create dump '" + dump_path + "'");
         std::setvbuf(g_state.dump, nullptr, _IOFBF, 1 << 16);
         std::fputs("# SH replay dump v1\n", g_state.dump);
     }
     if (record_path != nullptr && !g_state.input_active) {
-        g_state.record = std::fopen(record_path, "w");
+        g_state.record = sh::open_file(record_path, "w");
         if (g_state.record == nullptr)
             fail(std::string(record_path) + ":0: cannot create record '" + record_path + "'");
         std::fputs("# SH replay input v1, recorded\n", g_state.record);

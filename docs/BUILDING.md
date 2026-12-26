@@ -143,6 +143,7 @@ wineserver -w
 ### 2.5 Notes for code that must build on both
 
 - `SH_LOG_PRINTF_ATTR` (`src/engine/log/sh_log.h`) is `format(gnu_printf)` under mingw: plain `printf` checks formats against msvcrt and rejects `%zu`.
+- Paths are UTF-8 everywhere, and the player's folder may have any letters. On Windows `std::fopen`, a stream opened by a `std::string` and the `...A` functions take the system's code page instead: open a file with `sh::open_file` (`src/formats/common/open_file.h`) or a stream by a `std::filesystem::path`, load Lua with `load_text_chunk`; a test looks for the narrow calls. The manifest `assets/res/utf8.manifest` makes the code page UTF-8 for the libraries (Windows 10 1903 and newer). `check_package.py --run` starts the package in a folder with letters of several alphabets; under Wine that needs a UTF-8 locale (`LC_ALL=C.UTF-8`).
 - `tests/CMakeLists.txt` copies `SDL3.dll` beside `sh_tests.exe`.
 - Run-time loading of FFmpeg: `src/engine/loader/shared_library.{h,cpp}` (`LoadLibrary` / `dlopen`).
 - The exe icon is `assets/icon/app.ico` (resource `assets/res/app.rc`), made by `assets/icon/generate.sh` from `master.png`.

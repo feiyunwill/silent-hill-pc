@@ -14,6 +14,7 @@
 #include "engine/world/cell_stream.h"
 #include "features/dump/perf_sampler.h"
 #include "formats/common/json.h"
+#include "formats/common/open_file.h"
 #include "platform/process_stats.h"
 #include "render/gpu/render_state.h"
 #include "render/gpu/renderer.h"
@@ -74,7 +75,7 @@ public:
     ~File() { close(); }
     bool open(const fs::path& path) {
         close();
-        file_ = std::fopen(path.string().c_str(), "wb");
+        file_ = sh::open_file(path.string().c_str(), "wb");
         return file_ != nullptr;
     }
     void write(const std::string& text) {
@@ -420,7 +421,7 @@ private:
                 doc.set("passes", std::move(passes));
             }
         }
-        if (std::FILE* f = std::fopen(json_path_.string().c_str(), "wb"); f != nullptr) {
+        if (std::FILE* f = sh::open_file(json_path_.string().c_str(), "wb"); f != nullptr) {
             const std::string text = json::write(doc, true) + "\n";
             std::fwrite(text.data(), 1, text.size(), f);
             std::fclose(f);

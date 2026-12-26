@@ -32,6 +32,7 @@ add_library(sh_script STATIC
     bind_world_pickups.cpp
     caller_mod.cpp
     game_binders.cpp
+    load_chunk.cpp
     mod_settings.cpp
     named_binds.cpp
     named_api.cpp

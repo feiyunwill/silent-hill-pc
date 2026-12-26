@@ -82,7 +82,7 @@ Result<void> run_drawn_map_export(Context& ctx, const Args& args) {
         PcPaths_ExeFile(full, sizeof(full), path.c_str());
         path = full;
     }
-    std::ofstream file(path, std::ios::binary);
+    std::ofstream file(std::filesystem::path(path), std::ios::binary);
     file << *text;
     if (!file.flush()) {
         say(ctx, "drawn_map_export: cannot write %s", path.c_str());

@@ -2,6 +2,7 @@
 // The sector reader behind sh::disc (disc.h): the installed source resolves an LBA through the VFS; with no source,
 // reads go to the raw 2352-byte-sector image that open_image named.
 #include "engine/platform/disc.h"
+#include "formats/common/open_file.h"
 
 #include <atomic>
 #include <cstdio>
@@ -32,7 +33,7 @@ bool image_open() {
     if (g_image.path.empty())
         return false;
 
-    g_image.file = std::fopen(g_image.path.c_str(), "rb");
+    g_image.file = sh::open_file(g_image.path.c_str(), "rb");
     if (!g_image.file) {
         std::fprintf(stderr, "CD image '%s' not found.\n", g_image.path.c_str());
         return false;

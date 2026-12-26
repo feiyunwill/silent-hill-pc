@@ -42,6 +42,7 @@ extern "C" {
 #include <vector>
 
 #include "engine/devtools/perf_monitor.h"
+#include "engine/script/load_chunk.h"
 
 /* The original handlers pass true/false to integer parameters (e_ScreenFadeType,
  * reset/incSubStep flags), and the map scripts write them the same way; luaL_check/optinteger
@@ -2999,7 +3000,7 @@ Result<bool> Host::run_layers(const mods::LuaLayers& layers) {
         if (!push_mod_environment(layer.mod.id, layer.mod.name, layer.mod.version, layer.mod.root, true, where)) {
             continue;
         }
-        if (luaL_loadfilex(L_, layer.file.string().c_str(), "t") != LUA_OK) {
+        if (load_text_chunk(L_, layer.file.string().c_str()) != LUA_OK) {
             log(1, where + ": " + (lua_tostring(L_, -1) ? lua_tostring(L_, -1) : "cannot load") +
                        " (the extension is not run)");
             lua_pop(L_, 2);
@@ -3170,7 +3171,7 @@ void Host::load_mod_script(const std::string& id, const std::string& name, const
         return;
     }
     // env
-    if (luaL_loadfilex(L_, file.string().c_str(), "t") != LUA_OK) {
+    if (load_text_chunk(L_, file.string().c_str()) != LUA_OK) {
         log(1, where + ": " + (lua_tostring(L_, -1) ? lua_tostring(L_, -1) : "cannot load") +
                    " (the mod's scripts are not run)");
         lua_pop(L_, 2);
@@ -3241,7 +3242,7 @@ Result<bool> Host::load_file(const std::filesystem::path& script) {
 
     script_path_ = script.generic_string();
     // Text chunks only: a crafted binary chunk is a known way out of a Lua sandbox, and mods can supply files.
-    int rc = luaL_loadfilex(L_, script_path_.c_str(), "t");
+    int rc = load_text_chunk(L_, script_path_.c_str());
     if (rc == LUA_OK) {
         rc = lua_pcall(L_, 0, LUA_MULTRET, 0);
     }
@@ -3445,7 +3446,7 @@ Result<bool> Host::run_file(const std::filesystem::path& script) {
         return Result<bool>::ok(false);
     }
     lua_sethook(L_, nullptr, 0, 0);  // the budget hook needs a CallScope; a chunk runs outside one
-    int rc = luaL_loadfilex(L_, script.string().c_str(), "t");  // text only, as in load_file
+    int rc = load_text_chunk(L_, script.string().c_str());  // text only, as in load_file
     if (rc == LUA_OK) {
         rc = lua_pcall(L_, 0, LUA_MULTRET, 0);
     }

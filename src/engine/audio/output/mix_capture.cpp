@@ -2,6 +2,7 @@
 #include "engine/audio/output/mix_capture.h"
 
 #include "engine/audio/output/device_format.h"
+#include "formats/common/open_file.h"
 
 #include <array>
 #include <cstring>
@@ -27,7 +28,7 @@ void put32(std::uint8_t* at, std::uint32_t value) {
 
 bool MixCapture::open(const std::filesystem::path& path) {
     close();
-    file_ = std::fopen(path.string().c_str(), "wb");
+    file_ = sh::open_file(path.string().c_str(), "wb");
     data_bytes_ = 0;
     if (file_ != nullptr) seal();
     return file_ != nullptr;

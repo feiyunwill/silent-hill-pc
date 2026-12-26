@@ -10,6 +10,7 @@
 #include "engine/log/sh_log.h"
 #include "engine/timing/vblank.h"
 #include "engine/vfs/vfs_c.h"
+#include "formats/common/open_file.h"
 
 #include <cstdio>
 
@@ -45,7 +46,7 @@ ReplacementSources replacement_sources() {
         return std::string(host_path);
     };
     sources.loose_file = [](const std::string& path) {
-        std::FILE* file = std::fopen(path.c_str(), "rb");
+        std::FILE* file = sh::open_file(path.c_str(), "rb");
         if (file == nullptr) return false;
         std::fclose(file);
         return true;

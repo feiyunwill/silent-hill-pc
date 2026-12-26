@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "platform/process_stats.h"
+#include "formats/common/open_file.h"
 
 #include <SDL3/SDL.h>
 
@@ -41,7 +42,7 @@ double clock_sec(clockid_t id) {
 }
 
 bool read_number(const char* path, long long* out) {
-    FILE* f = std::fopen(path, "r");
+    FILE* f = sh::open_file(path, "r");
     if (!f) return false;
     const bool ok = std::fscanf(f, "%lld", out) == 1;
     std::fclose(f);

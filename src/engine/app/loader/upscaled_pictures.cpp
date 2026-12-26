@@ -8,6 +8,7 @@
 #include "engine/assets/texture_upscale.h"
 #include "engine/assets/upscale_cache.h"
 #include "engine/vfs/vfs_c.h"
+#include "formats/common/open_file.h"
 #include "render/textures/replacements.h"
 
 namespace sh::app {
@@ -27,7 +28,7 @@ std::multimap<std::string, Placed>& placed() {
 std::optional<std::vector<std::uint8_t>> read_data_file(const std::string& relative) {
     char path[1024];
     if (!ShVfs_FindDataFile(relative.c_str(), path, sizeof(path))) return std::nullopt;
-    std::FILE* f = std::fopen(path, "rb");
+    std::FILE* f = sh::open_file(path, "rb");
     if (f == nullptr) return std::nullopt;
     std::vector<std::uint8_t> bytes;
     std::uint8_t chunk[65536];

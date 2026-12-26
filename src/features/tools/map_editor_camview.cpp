@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <numbers>
 #include <optional>
@@ -862,7 +863,7 @@ void serve_preview() {
     s.picture_hash = hash;
     if (!s.save_path.empty() && pw > 0) {
         // A plain PPM for a scripted run's comparison.
-        std::ofstream out(s.save_path, std::ios::binary);
+        std::ofstream out(std::filesystem::path(s.save_path), std::ios::binary);
         out << "P6\n" << pw << " " << ph << "\n255\n";
         for (std::size_t i = 0; i + 3 < rgba.size(); i += 4) out.write(reinterpret_cast<const char*>(&rgba[i]), 3);
         s.save_path.clear();

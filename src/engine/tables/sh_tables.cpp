@@ -3,6 +3,7 @@
 #include "engine/tables/table_store.h"
 
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -35,7 +36,7 @@ extern "C" void ShTables_Configure(const ShTablesConfig* c) {
     config.log = [log](int level, const std::string& message) { log(level, message.c_str()); };
 
     if (c->configPath && *c->configPath) {
-        std::ifstream in(c->configPath, std::ios::binary);
+        std::ifstream in(std::filesystem::path(c->configPath), std::ios::binary);
         if (in) {
             const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
             std::vector<std::string> warnings;

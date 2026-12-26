@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Vladislav Tislenko (keklick1337)
 #include "render/rhi/rhi_vulkan.h"
+#include "formats/common/open_file.h"
 
 #include "render/rhi/rhi_vulkan_native.h"
 
@@ -1459,7 +1460,7 @@ Result<void> VulkanDevice::init() {
     fillCaps();
     // Or a file of that name in the working directory (a phone's game folder, where no environment is set).
     const char* plain = std::getenv("SH_VK_NO_MERGE");
-    std::FILE* flag = std::fopen("SH_VK_NO_MERGE", "rb");
+    std::FILE* flag = sh::open_file("SH_VK_NO_MERGE", "rb");
     if (flag) std::fclose(flag);
     if (flag || (plain && plain[0] != '\0' && plain[0] != '0')) {
         restructure_ = false;

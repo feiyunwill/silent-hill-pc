@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <set>
@@ -193,7 +194,7 @@ Result<Report> write_manifest(const fs::path& gamedata_dir) {
 
     const std::string text = build_manifest_text(consumer_dirs, convert / "textures", report);
     std::string out = (convert / "materials.json").string();
-    std::ofstream file(out, std::ios::binary);
+    std::ofstream file(std::filesystem::path(out), std::ios::binary);
     if (!file) {
         return Result<Report>::fail("cannot write " + out);
     }

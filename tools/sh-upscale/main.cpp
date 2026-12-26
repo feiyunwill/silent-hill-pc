@@ -28,6 +28,7 @@
 #include <fstream>
 #include <future>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -36,6 +37,7 @@
 #include <vector>
 
 #include "engine/assets/upscale_cache.h"
+#include "formats/common/open_file.h"
 #include "formats/png/sh_png.h"
 #include "gpu.h"
 #include "net.h"
@@ -128,39 +130,39 @@ void lower_priority() {
 #endif
 }
 
-std::optional<Args> parse(int argc, char** argv) {
+std::optional<Args> parse(const std::vector<std::string>& args) {
     Args a;
-    for (int i = 1; i < argc; ++i) {
-        const std::string k = argv[i];
-        const bool has_value = i + 1 < argc;
+    for (std::size_t i = 1; i < args.size(); ++i) {
+        const std::string& k = args[i];
+        const bool has_value = i + 1 < args.size();
         if (k == "--gamedata" && has_value) {
-            a.gamedata = argv[++i];
+            a.gamedata = args[++i];
         } else if (k == "--models" && has_value) {
-            a.models = argv[++i];
+            a.models = args[++i];
         } else if (k == "--model" && has_value) {
-            a.model = argv[++i];
+            a.model = args[++i];
         } else if (k == "--scale" && has_value) {
-            a.scale = std::atoi(argv[++i]);
+            a.scale = std::atoi(args[++i].c_str());
         } else if (k == "--limit" && has_value) {
-            a.limit = std::atoi(argv[++i]);
+            a.limit = std::atoi(args[++i].c_str());
         } else if (k == "--gpu" && has_value) {
-            a.gpu = std::atoi(argv[++i]);
+            a.gpu = std::atoi(args[++i].c_str());
         } else if (k == "--tile" && has_value) {
-            a.tile = std::atoi(argv[++i]);
+            a.tile = std::atoi(args[++i].c_str());
         } else if (k == "--log" && has_value) {
-            a.log = argv[++i];
+            a.log = args[++i];
         } else if (k == "--only" && has_value) {
-            a.only = argv[++i];
+            a.only = args[++i];
         } else if (k == "--lettering" && has_value) {
-            a.lettering = argv[++i];
+            a.lettering = args[++i];
         } else if (k == "--skip" && has_value) {
-            a.skip = argv[++i];
+            a.skip = args[++i];
         } else {
             return std::nullopt;
         }
     }
     if (a.gamedata.empty() || !sh::upscale::valid_scale(a.scale)) return std::nullopt;
-    if (a.models.empty()) a.models = exe_dir(argv[0]) / "upscale-models";
+    if (a.models.empty()) a.models = exe_dir(args.empty() ? "" : args[0].c_str()) / "upscale-models";
     if (a.lettering.empty()) a.lettering = a.gamedata / "config" / "texture_upscale.json";
     return a;
 }
@@ -296,10 +298,19 @@ int tile_for(int gpu) {
     return 32;
 }
 
+// Through open streams: ncnn's own fopen does not take a UTF-8 path on Windows.
+bool load_network(ncnn::Net& net, const fs::path& param, const fs::path& weights) {
+    const auto close = [](std::FILE* f) { std::fclose(f); };
+    using File = std::unique_ptr<std::FILE, decltype(close)>;
+    const File structure(sh::open_file(param.string().c_str(), "rb"), close);
+    const File values(sh::open_file(weights.string().c_str(), "rb"), close);
+    return structure && values && net.load_param(structure.get()) == 0 && net.load_model(values.get()) == 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-    const std::optional<Args> args = parse(argc, argv);
+    const std::optional<Args> args = parse(sh::utf8_arguments(argc, argv));
     if (!args) {
         std::fprintf(stderr,
                      "usage: sh-upscale --gamedata <dir> [--scale 2|4|8|16] [--model <name>] [--models <dir>] "
@@ -317,7 +328,7 @@ int main(int argc, char** argv) {
         std::error_code dir_ec;
         fs::create_directories(args->log.parent_path(), dir_ec);
         // Both streams in the one file the game names in its log.
-        if (std::freopen(args->log.string().c_str(), "w", stdout) != nullptr) {
+        if (sh::reopen_file(args->log.string().c_str(), "w", stdout) != nullptr) {
 #ifdef _WIN32
             _dup2(_fileno(stdout), _fileno(stderr));
 #else
@@ -443,7 +454,7 @@ int main(int argc, char** argv) {
         net.opt.use_fp16_storage = true;
         net.opt.use_fp16_arithmetic = false;
         net.set_vulkan_device(gpu);
-        if (net.load_param(param.string().c_str()) != 0 || net.load_model(weights.string().c_str()) != 0) {
+        if (!load_network(net, param, weights)) {
             std::fprintf(stderr, "upscale: cannot load %s\n", param.string().c_str());
             status = 3;
         } else {

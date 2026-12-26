@@ -5,6 +5,7 @@
 #include "engine/vfs/vfs_c.h"
 
 #include "engine/audio/output/device/platform_sinks.h"
+#include "formats/common/open_file.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -17,7 +18,7 @@ unsigned char* read_converted(const char* relative, size_t* size) {
     if (!ShVfs_FindConverted(relative, path, sizeof path)) {
         return nullptr;
     }
-    std::FILE* f = std::fopen(path, "rb");
+    std::FILE* f = sh::open_file(path, "rb");
     if (!f) {
         return nullptr;
     }
@@ -77,7 +78,7 @@ namespace sh::audio {
 
 output::OutputSettings load_output_settings(const char* config_path) {
     std::string text;
-    if (std::FILE* file = std::fopen(config_path, "rb")) {
+    if (std::FILE* file = sh::open_file(config_path, "rb")) {
         char block[4096];
         for (std::size_t got; (got = std::fread(block, 1, sizeof block, file)) > 0;) {
             text.append(block, got);

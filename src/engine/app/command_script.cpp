@@ -74,7 +74,7 @@ private:
     enum class State { NotOpened, Running, Done };
 
     void open() {
-        file_.open(path_);
+        file_.open(std::filesystem::path(path_));
         state_ = file_ ? State::Running : State::Done;
         start_ns_ = SDL_GetTicksNS();
         if (state_ == State::Done) {

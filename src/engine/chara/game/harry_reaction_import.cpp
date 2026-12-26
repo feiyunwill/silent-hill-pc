@@ -14,6 +14,7 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -82,7 +83,7 @@ rt::PlayerAnimRow* map_rows() { return rt::map_runtime().player_anim_rows(); }
 cg::ClipInfo* map_clips() { return static_cast<cg::ClipInfo*>(rt::map_runtime().player_anim_infos()); }
 
 bool read_file(const std::string& path, std::string* out) {
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in(std::filesystem::path(path), std::ios::binary);
     if (!in) {
         return false;
     }

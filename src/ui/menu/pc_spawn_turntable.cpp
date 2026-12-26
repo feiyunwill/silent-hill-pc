@@ -35,7 +35,7 @@ constexpr int kStepPerFrame = 4096 / 16 / 60;  // 1/16 turn per second at 60 fra
 constexpr int kPanelX = 214, kPanelY = 52, kPanelW = 100, kPanelH = 150;
 
 std::optional<std::vector<std::uint8_t>> read_host_file(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in(std::filesystem::path(path), std::ios::binary);
     if (!in) return std::nullopt;
     return std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 }

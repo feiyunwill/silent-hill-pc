@@ -303,15 +303,15 @@ if(WIN32)
     enable_language(RC)
     # windres resolves the ICON path relative to its include dirs, not the .rc
     # location: assets/icon/ for app.ico (the project's one icon directory,
-    # assets/icon/generate.sh), the binary dir for the generated sh_version.h.
-    set(CMAKE_RC_FLAGS "${CMAKE_RC_FLAGS} -I \"${PROJECT_SOURCE_DIR}/assets/icon\" -I \"${CMAKE_BINARY_DIR}\"")
+    # assets/icon/generate.sh), assets/res/ for the manifest, the binary dir for the generated sh_version.h.
+    set(CMAKE_RC_FLAGS "${CMAKE_RC_FLAGS} -I \"${PROJECT_SOURCE_DIR}/assets/icon\" -I \"${PROJECT_SOURCE_DIR}/assets/res\" -I \"${CMAKE_BINARY_DIR}\"")
     set(SH_APP_RESOURCES "${PROJECT_SOURCE_DIR}/assets/res/app.rc")
     # The .rc embeds app.ico and includes the generated sh_version.h;
     # neither is visible to the generator's dep scan, so list them explicitly.
     # sh_version.h is rewritten every build, so the version resource (and only
     # the resource) recompiles each build.
     set_source_files_properties(${SH_APP_RESOURCES} PROPERTIES
-        OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/assets/icon/app.ico;${CMAKE_BINARY_DIR}/sh_version.h")
+        OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/assets/icon/app.ico;${PROJECT_SOURCE_DIR}/assets/res/utf8.rc;${PROJECT_SOURCE_DIR}/assets/res/utf8.manifest;${CMAKE_BINARY_DIR}/sh_version.h")
 endif()
 
 # On Linux the exe finds the shared libraries shipped beside it (the project's OpenAL Soft of

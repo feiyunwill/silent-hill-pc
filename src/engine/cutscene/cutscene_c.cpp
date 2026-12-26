@@ -46,7 +46,7 @@ std::string json_path_for(const std::string& game_path) {
 }
 
 bool read_text(const std::string& path, std::string& out) {
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in(std::filesystem::path(path), std::ios::binary);
     if (!in) {
         return false;
     }

@@ -180,6 +180,7 @@ python3 -I tools/ci/check_package.py check dist/*.tar.gz linux --run
 # --- build-windows.yml ----------------------------------------------------------------------------------------
 WINDOWS_STEPS='
 export WINEDEBUG=-all
+export LC_ALL=C.UTF-8
 step Install toolchain
 dpkg --add-architecture i386
 apt-get update -q
@@ -204,6 +205,8 @@ step Configure
 cmake -S . -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/mingw-w64-x86_64.cmake
 step Build
 cmake --build build-win --parallel "$(nproc)"
+step File paths are UTF-8
+tools/ci/check_windows_paths.sh build-win
 step Unit tests \(wine\)
 (
 cd build-win/tests

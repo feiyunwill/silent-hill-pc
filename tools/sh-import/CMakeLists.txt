@@ -22,6 +22,9 @@ target_compile_options(sh_import_tool PRIVATE
 
 add_executable(sh-import main.cpp)
 target_link_libraries(sh-import PRIVATE sh_import_tool)
+if(WIN32)
+    target_sources(sh-import PRIVATE "${PROJECT_SOURCE_DIR}/assets/res/utf8.rc")
+endif()
 # The game's names of flags and items (src/engine/ids/game_numbers.h): the
 # map data it writes names them as the game's own import does.
 if(TARGET sh_ids)

@@ -14,6 +14,7 @@
 #include "engine/script/mod_settings.h"
 #include "engine/script/script_host.h"
 #include "formats/common/json.h"
+#include "formats/common/open_file.h"
 
 #include <array>
 #include <cctype>
@@ -524,7 +525,7 @@ namespace {
 void trace_map_handler(int param, const char* how, const std::string& symbol) {
     static FILE* file = [] {
         const char* path = std::getenv("SH_SCRIPT_HANDLER_TRACE");
-        return path != nullptr && path[0] != '\0' ? std::fopen(path, "a") : nullptr;
+        return path != nullptr && path[0] != '\0' ? sh::open_file(path, "a") : nullptr;
     }();
     static std::string last;
     if (file == nullptr) {

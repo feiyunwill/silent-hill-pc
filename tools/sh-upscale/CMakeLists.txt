@@ -35,6 +35,9 @@ if(APPLE)
     # ncnn calls vkGetInstanceProcAddr directly on Apple; MoltenVK is opened at run time (vulkan_loader_apple.cpp).
     target_sources(sh-upscale PRIVATE vulkan_loader_apple.cpp)
 endif()
+if(WIN32)
+    target_sources(sh-upscale PRIVATE "${PROJECT_SOURCE_DIR}/assets/res/utf8.rc")
+endif()
 if(MINGW)
     # The tool carries its runtime: it runs beside the game without the MinGW DLLs.
     target_link_options(sh-upscale PRIVATE -static)

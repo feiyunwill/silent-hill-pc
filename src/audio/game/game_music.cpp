@@ -12,6 +12,7 @@
 #include "engine/ids/game_numbers.h"
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -145,7 +146,7 @@ const ld::BootAudio* boot_tables() {
     if (!tried) {
         tried = true;
         const std::string path = std::string(ShGameData_Path()) + "/config/boot_audio.json";
-        std::ifstream in(path, std::ios::binary);
+        std::ifstream in(std::filesystem::path(path), std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         auto parsed = ld::BootAudio::parse(text);
         if (parsed) {

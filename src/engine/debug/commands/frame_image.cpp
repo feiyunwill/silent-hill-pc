@@ -2,6 +2,7 @@
 // Copyright 2026 Vladislav Tislenko (keklick1337)
 
 #include "engine/debug/commands/frame_image.h"
+#include "formats/common/open_file.h"
 
 #include "formats/png/sh_png.h"
 
@@ -45,7 +46,7 @@ Result<std::size_t> write_png(const FrameImage& image, const std::string& path) 
     const auto encoded = sh::png::encode(picture);
     if (!encoded || encoded.value().empty()) return Result<std::size_t>::fail("png encode failed");
 
-    std::FILE* file = std::fopen(path.c_str(), "wb");
+    std::FILE* file = sh::open_file(path.c_str(), "wb");
     if (file == nullptr) return Result<std::size_t>::fail("cannot write " + path);
     const std::size_t size = encoded.value().size();
     const std::size_t written = std::fwrite(encoded.value().data(), 1, size, file);

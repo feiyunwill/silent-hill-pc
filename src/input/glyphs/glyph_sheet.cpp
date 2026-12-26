@@ -11,6 +11,7 @@
 #include <SDL3/SDL.h>
 
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -35,7 +36,7 @@ constexpr int kPageRows = 256;
 constexpr int kPageBits = 4;
 
 std::vector<unsigned char> file_bytes(const char* path) {
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in(std::filesystem::path(path), std::ios::binary);
     return std::vector<unsigned char>(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 

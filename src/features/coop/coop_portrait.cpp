@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -132,7 +133,7 @@ std::optional<anim::AnmFile> player_animation(std::string* why) {
     }
     char host[1024];
     if (!player->animations.empty() && ShVfs_FindConverted(player->animations.c_str(), host, sizeof host)) {
-        std::ifstream in(host, std::ios::binary);
+        std::ifstream in(std::filesystem::path(host), std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         if (auto file = anim::anm_from_json(text); file && !file.value().extension()) return std::move(file.value());
     }
@@ -585,7 +586,7 @@ const Portrait* own_picture(const sh::chara::CharacterDef& def, const std::strin
                                : ShVfs_FindDataFile(own.c_str(), host, sizeof(host)) != 0;
         std::vector<std::uint8_t> bytes;
         if (found) {
-            std::ifstream in(host, std::ios::binary);
+            std::ifstream in(std::filesystem::path(host), std::ios::binary);
             bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
             if (bytes.empty()) why = std::string("cannot read ") + host;
         }

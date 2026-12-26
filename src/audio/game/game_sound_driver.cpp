@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -74,7 +75,7 @@ DiscDrive& disc_drive() {
 
 SoundRules load_rules() {
     const std::string path = std::string(ShGameData_Path()) + "/config/sound_driver.json";
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in(std::filesystem::path(path), std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     Result<SoundRules> parsed = SoundRules::parse(text);
     if (!parsed) {

@@ -1,5 +1,7 @@
 #include "sh-import/run.h"
 
+#include "formats/common/open_file.h"
+
 #ifdef SH_IMPORT_GAME_NUMBERS
 #include "engine/ids/game_numbers.h"
 #endif
@@ -26,6 +28,7 @@ int main(int argc, char** argv) {
 #endif
     std::signal(SIGINT, on_interrupt);
     std::signal(SIGTERM, on_interrupt);
-    const std::vector<std::string> args(argv + 1, argv + argc);
+    std::vector<std::string> args = sh::utf8_arguments(argc, argv);
+    if (!args.empty()) args.erase(args.begin());  // the program's own name
     return sh::import_tool::run(args, std::cout, std::cerr, stderr, &g_cancel);
 }

@@ -82,7 +82,7 @@ std::string s_interface_written;
 double s_interface_checked = 0.0;
 
 std::string sidecar_script(const fs::path& file) {
-    std::ifstream in(file.string() + ".generated_by");
+    std::ifstream in(std::filesystem::path(file).concat(".generated_by"));
     std::string line;
     std::getline(in, line);
     while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();

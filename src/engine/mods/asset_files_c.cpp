@@ -2,6 +2,7 @@
 
 #include "engine/mods/asset_names.h"
 #include "engine/mods/registry.h"
+#include "formats/common/open_file.h"
 
 #include <algorithm>
 #include <cstring>
@@ -42,7 +43,7 @@ extern "C" FILE* ShModAsset_Open(const char* relative, const char* mode) {
         return nullptr;
     }
     const std::optional<std::filesystem::path> file = find(relative);
-    return file ? std::fopen(file->string().c_str(), mode) : nullptr;
+    return file ? sh::open_file(file->string().c_str(), mode) : nullptr;
 }
 
 extern "C" int ShModAsset_Find(const char* relative, char* out, size_t out_size) {

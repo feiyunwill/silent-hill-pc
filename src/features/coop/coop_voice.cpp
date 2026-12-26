@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdio>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -141,7 +142,7 @@ void load_prefs() {
     State& s = st();
     if (s.prefs_loaded) return;
     s.prefs_loaded = true;
-    std::ifstream in(prefs_path(), std::ios::binary);
+    std::ifstream in(std::filesystem::path(prefs_path()), std::ios::binary);
     if (!in) return;
     std::stringstream text;
     text << in.rdbuf();
@@ -149,7 +150,7 @@ void load_prefs() {
 }
 
 void save_prefs() {
-    std::ofstream out(prefs_path(), std::ios::binary | std::ios::trunc);
+    std::ofstream out(std::filesystem::path(prefs_path()), std::ios::binary | std::ios::trunc);
     if (!out) {
         SH_LOG_WARN(NET, "[COOP] voice: cannot write %s", prefs_path().c_str());
         return;

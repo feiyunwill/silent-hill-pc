@@ -20,6 +20,7 @@
 #include "engine/config/retired_keys.h"
 #include "engine/log/sh_log.h"
 #include "engine/mods/extra_config.h"
+#include "formats/common/open_file.h"
 #include "input/bind/console_binds.h"
 #include "input/dev_bindings.h"
 #include "input/pc_actions.h"
@@ -413,7 +414,7 @@ void migrate(int from) {
 
 // The file as lines, each with its line end; nothing when it cannot be opened.
 bool read_lines(std::vector<std::string>& lines) {
-    FILE* f = std::fopen(s_path.c_str(), "r");
+    FILE* f = sh::open_file(s_path.c_str(), "r");
     if (!f) return false;
     std::string text;
     char chunk[4096];
@@ -435,9 +436,9 @@ bool copy_default_config(const char* path) {
     const std::size_t slash = source.find_last_of("/\\");
     source.erase(slash == std::string::npos ? 0 : slash + 1);
     source += "config.default.cfg";
-    FILE* in = std::fopen(source.c_str(), "rb");
+    FILE* in = sh::open_file(source.c_str(), "rb");
     if (!in) return false;
-    FILE* out = std::fopen(path, "wb");
+    FILE* out = sh::open_file(path, "wb");
     if (!out) {
         std::fclose(in);
         return false;
@@ -452,13 +453,14 @@ bool copy_default_config(const char* path) {
     if (ok) {
         SH_LOG_INFO(CONFIG, "%s made from %s", path, source.c_str());
     } else {
-        std::remove(path);
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
     }
     return ok;
 }
 
 bool write_file(const std::string& path, const std::vector<std::string>& lines, const std::string& tail) {
-    FILE* f = std::fopen(path.c_str(), "w");
+    FILE* f = sh::open_file(path.c_str(), "w");
     if (!f) return false;
     bool ok = true;
     for (const std::string& line : lines) ok = std::fputs(line.c_str(), f) >= 0 && ok;
@@ -551,8 +553,8 @@ void sh::config::load(const char* path) {
     s_seen = {};
     if (path) s_path.assign(path, std::strlen(path) < 511 ? std::strlen(path) : 511);
 
-    FILE* f = path ? std::fopen(path, "r") : nullptr;
-    if (!f && path && copy_default_config(path)) f = std::fopen(path, "r");
+    FILE* f = path ? sh::open_file(path, "r") : nullptr;
+    if (!f && path && copy_default_config(path)) f = sh::open_file(path, "r");
     // The preset is the default of the render-quality keys: applied before the lines, which still win, and to the
     // defaults, since a reset to defaults means the preset.
     int named = 0;
@@ -606,7 +608,7 @@ void sh::config::load(const char* path) {
 // The raw lines rather than the parsed values: a key the game does not read shows up too, which is how a typo
 // becomes visible. Retired keys stay out, since an old file may carry an account token and logs are posted.
 void sh::config::log_effective(const char* path) {
-    FILE* f = std::fopen(path, "r");
+    FILE* f = sh::open_file(path, "r");
     if (!f) {
         SH_LOG_DEBUG(CONFIG, "no %s: every setting keeps its built-in value", path);
         return;

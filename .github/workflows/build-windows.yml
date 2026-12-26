@@ -32,6 +32,8 @@ jobs:
     container: debian:trixie
     env:
       WINEDEBUG: -all
+      # Wine names files in the locale's letters; the tests make folders with letters outside ASCII.
+      LC_ALL: C.UTF-8
     steps:
       - name: Install toolchain
         run: |
@@ -71,6 +73,9 @@ jobs:
 
       - name: Build
         run: cmake --build build-win --parallel "$(nproc)"
+
+      - name: File paths are UTF-8
+        run: tools/ci/check_windows_paths.sh build-win
 
       # Console runner, no window: wine needs no display. SDL3 reads
       # SDL_AUDIO_DRIVER from the Windows environment, which this wine takes from

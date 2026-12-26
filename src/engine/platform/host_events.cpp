@@ -6,6 +6,7 @@
 
 #include "engine/log/sh_log.h"
 #include "engine/mods/mod_import.h"
+#include "formats/common/open_file.h"
 #include "input/pad.h"
 #include "platform/sh_platform.h"
 #include "render/gpu/frame_driver.h"
@@ -39,7 +40,7 @@ bool sh::platform::save_vram_tga(const char* path)
         *p++ = static_cast<unsigned char>(((word >> 5) & 31) << 3);  // G
         *p++ = static_cast<unsigned char>((word & 31) << 3);         // R
     }
-    FILE* file = std::fopen(path, "wb");
+    FILE* file = sh::open_file(path, "wb");
     if (file == nullptr)
         return false;
     const bool written = std::fwrite(out.data(), 1, out.size(), file) == out.size();

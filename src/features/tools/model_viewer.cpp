@@ -22,6 +22,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <cstdio>
@@ -153,7 +154,7 @@ void load_chara(const std::string& key) {
     }
     // The animation file: the converted JSON the character names, else the disc file packed into its glb.
     if (!def->animations.empty() && ShVfs_FindConverted(def->animations.c_str(), host, sizeof host)) {
-        std::ifstream in(host, std::ios::binary);
+        std::ifstream in(std::filesystem::path(host), std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         if (auto file = anim::anm_from_json(text); file && !file.value().extension()) {
             e.anm = std::move(file.value());

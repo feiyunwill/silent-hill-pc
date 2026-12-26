@@ -3,6 +3,7 @@
 #include "engine/save/save_file.h"
 
 #include "formats/common/crc32.h"
+#include "formats/common/open_file.h"
 
 #include <cstdio>
 #include <cstring>
@@ -171,12 +172,7 @@ Result<void> write_file_atomic(const std::filesystem::path& path, std::span<cons
     std::filesystem::path temp = path;
     temp += ".tmp";
 
-    std::FILE* f = nullptr;
-#if defined(_WIN32)
-    f = _wfopen(temp.wstring().c_str(), L"wb");
-#else
-    f = std::fopen(temp.string().c_str(), "wb");
-#endif
+    std::FILE* f = sh::open_file(temp.string().c_str(), "wb");
     if (f == nullptr) {
         return Result<void>::fail("cannot write " + temp.string());
     }
@@ -216,12 +212,7 @@ Result<void> write_file_atomic(const std::filesystem::path& path, std::span<cons
 }
 
 Result<std::vector<std::uint8_t>> read_whole_file(const std::filesystem::path& path) {
-    std::FILE* f = nullptr;
-#if defined(_WIN32)
-    f = _wfopen(path.wstring().c_str(), L"rb");
-#else
-    f = std::fopen(path.string().c_str(), "rb");
-#endif
+    std::FILE* f = sh::open_file(path.string().c_str(), "rb");
     if (f == nullptr) {
         return Result<std::vector<std::uint8_t>>::fail("cannot open " + path.string());
     }

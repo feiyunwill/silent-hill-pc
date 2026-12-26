@@ -9,11 +9,13 @@
 #include "engine/audio/synth.h"
 #include "engine/audio/song.h"
 #include "engine/audio/sound_bank.h"
+#include "formats/common/open_file.h"
 #include "formats/convert/audio/wav.h"
 
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -21,8 +23,8 @@
 
 namespace {
 
-std::vector<std::uint8_t> read_file(const char* path) {
-    std::ifstream f(path, std::ios::binary);
+std::vector<std::uint8_t> read_file(const std::string& path) {
+    std::ifstream f(std::filesystem::path(path), std::ios::binary);
     return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
 }
 
@@ -36,21 +38,23 @@ int usage() {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 4) {
+    const std::vector<std::string> words = sh::utf8_arguments(argc, argv);
+    const int count = static_cast<int>(words.size());
+    if (count < 4) {
         return usage();
     }
     sh::audio::MusicOptions options;
     bool base = false;
-    for (int i = 4; i < argc; ++i) {
-        const std::string arg = argv[i];
+    for (int i = 4; i < count; ++i) {
+        const std::string arg = words[i];
         if (arg == "--base") {
             base = true;
             continue;
         }
-        if (i + 1 >= argc) {
+        if (i + 1 >= count) {
             return usage();
         }
-        const std::string value = argv[++i];
+        const std::string value = words[++i];
         if (arg == "--song-volume") {
             options.song_volume = std::atoi(value.c_str());
         } else if (arg == "--reverb-depth") {
@@ -59,7 +63,7 @@ int main(int argc, char** argv) {
             options.reverb_mode = std::atoi(value.c_str());
         } else if (arg == "--events") {
             // Lines "seconds channel volume", channel -1 for the song volume.
-            std::ifstream f(value);
+            std::ifstream f(std::filesystem::path{value});
             sh::audio::VolumeEvent e;
             while (f >> e.seconds >> e.channel >> e.volume) {
                 options.events.push_back(e);
@@ -76,7 +80,7 @@ int main(int argc, char** argv) {
         }
     }
     if (!base) {
-        std::string name = argv[1];
+        std::string name = words[1];
         name = name.substr(name.find_last_of("/\\") + 1);
         name = name.substr(0, name.find('.'));
         for (char& c : name) {
@@ -86,21 +90,21 @@ int main(int argc, char** argv) {
             sh::audio::open_layers(options, *layers);
         }
     }
-    const auto kdt = read_file(argv[1]);
-    const auto vab_raw = read_file(argv[2]);
+    const auto kdt = read_file(words[1]);
+    const auto vab_raw = read_file(words[2]);
     auto bank = sh::audio::parse_vab(vab_raw);
     if (!bank) {
-        std::fprintf(stderr, "%s: %s\n", argv[2], bank.error().c_str());
+        std::fprintf(stderr, "%s: %s\n", words[2].c_str(), bank.error().c_str());
         return 1;
     }
     auto song = sh::audio::parse_kdt(kdt);
     if (!song) {
-        std::fprintf(stderr, "%s: %s\n", argv[1], song.error().c_str());
+        std::fprintf(stderr, "%s: %s\n", words[1].c_str(), song.error().c_str());
         return 1;
     }
     auto music = sh::audio::render_music(song.value(), bank.value(), options);
     if (!music) {
-        std::fprintf(stderr, "%s: %s\n", argv[1], music.error().c_str());
+        std::fprintf(stderr, "%s: %s\n", words[1].c_str(), music.error().c_str());
         return 1;
     }
     const auto& m = music.value();
@@ -117,10 +121,10 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%s\n", bytes.error().c_str());
         return 1;
     }
-    std::ofstream(argv[3], std::ios::binary)
+    std::ofstream(std::filesystem::path(words[3]), std::ios::binary)
         .write(reinterpret_cast<const char*>(bytes.value().data()), static_cast<std::streamsize>(bytes.value().size()));
-    std::printf("%s: %u frames (%.2f s), loop %d..%d, spill %u, voices peak %u, ticks %llu\n", argv[3], m.frames(),
-                m.frames() / 44100.0, m.loop_start ? static_cast<int>(*m.loop_start) : -1,
+    std::printf("%s: %u frames (%.2f s), loop %d..%d, spill %u, voices peak %u, ticks %llu\n", words[3].c_str(),
+                m.frames(), m.frames() / 44100.0, m.loop_start ? static_cast<int>(*m.loop_start) : -1,
                 m.loop_end ? static_cast<int>(*m.loop_end) : -1, m.spill_frames, m.voices_peak,
                 static_cast<unsigned long long>(m.timer_ticks));
     return 0;

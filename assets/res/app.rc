@@ -4,6 +4,8 @@
  * the taskbar, and the window title bar use for SilentHillPC.exe. */
 1 ICON "app.ico"
 
+#include "utf8.rc"
+
 /* Win32 version info. SH_VER_* come from the generated sh_version.h: the engine
  * version of the VERSION file, and the git commit count as the fourth field, so
  * the File Version advances with each commit. */

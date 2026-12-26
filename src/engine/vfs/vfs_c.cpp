@@ -14,6 +14,7 @@
 #include "formats/convert/level/map_unified_files.h"
 #include "formats/disc/disc_image.h"
 #include "engine/platform/disc.h"
+#include "formats/common/open_file.h"
 
 #include <algorithm>
 #include <atomic>
@@ -65,7 +66,7 @@ std::string config_value(const char* config_path, std::string_view key) {
     if (!config_path) {
         return {};
     }
-    std::ifstream in(config_path);
+    std::ifstream in(std::filesystem::path{config_path});
     std::string line;
     while (std::getline(in, line)) {
         const std::size_t eq = line.find('=');
@@ -401,7 +402,7 @@ extern "C" int ShVfs_InitGame(const char* gamedata_dir, const char* exe_dir, con
         s.verify_image = sh::disc::Image::open(verify);
         // The game points stderr at its own log, which it also rewrites; a separate file keeps the lines whole.
         if (const char* out = std::getenv("SH_VFS_VERIFY_LOG"); out && out[0]) {
-            if (std::FILE* f = std::fopen(out, "a")) {
+            if (std::FILE* f = sh::open_file(out, "a")) {
                 s.verify_out = f;
             }
         }

@@ -32,6 +32,7 @@
 #include "engine/platform/disc.h"
 #include "engine/screens/screens_view.h"
 #include "engine/timing/vblank.h"
+#include "formats/common/open_file.h"
 #include "render/geometry/oversized_models.h"
 #include "render/gpu/renderer.h"
 #include "render/textures/replacements.h"
@@ -77,7 +78,7 @@ bool file_valid(std::int32_t file) { return file >= 0 && file < table().count();
 
 // Reads a whole mod file (64 MB cap); empty with the failing step logged.
 std::optional<std::string> slurp(const char* path) {
-    FILE* f = std::fopen(path, "rb");
+    FILE* f = sh::open_file(path, "rb");
     if (f == nullptr) {
         SH_LOG_DEBUG(FS, "%s cannot be opened: %s (%d)", path, std::strerror(errno), errno);
         return std::nullopt;
