@@ -32,7 +32,7 @@
 
 // What a frame does not use, a bit each (scene_renderer.cpp SceneCuts): the pipeline is built without that code. A
 // phone's GPU pays for code that never runs: an Adreno 610 shaded a frame a quarter slower while the shader held it.
-#ifdef SH_SCENE_QUAD
+#if defined(SH_SCENE_QUAD) || (defined(SH_SCENE_CASTER) && defined(SH_RHI_VULKAN))
 layout(constant_id = 21) const uint kCuts = 0u;
 #define SH_HAS(bit) ((kCuts & (bit)) == 0u)
 #else
@@ -48,7 +48,7 @@ layout(constant_id = 21) const uint kCuts = 0u;
 #define SH_ONE_BEAM 4u    // the frame's own flashlight without others
 #define SH_FLASHLIGHT 8u
 #define SH_SHADOW 16u     // the shadow map (u_prog.w)
-#define SH_TINT 32u       // translucent casters in it
+#define SH_TINT 32u       // translucent casters in it; of SH_SCENE_CASTER: the transmittance pass
 #define SH_LIGHTS 64u     // the map's lights
 #define SH_HELD 128u      // one of them with the shadow map
 #define SH_SUN 256u
@@ -961,7 +961,7 @@ vec4 SampleLevel(int level, bool linear) {
     return vec4(rgb / cov, (stpw * 2.0 > cov) ? 0.5 : 1.0);
 }
 
-#ifdef SH_SCENE_QUAD
+#if defined(SH_SCENE_QUAD) || defined(SH_SCENE_CASTER)
 // SampleLevel for texels that are solid or transparent (these black, scene_renderer.cpp upload_texture): the sampler's
 // mean is then their colours' sum over the four, and its alpha the solid ones' share, so one fetch gives what
 // SampleLevel works out of four.
@@ -986,7 +986,7 @@ vec4 SamplePlain(bool linear) {
 // for the linear filters. Alpha keeps its classes: it is the nearer level's.
 vec4 SampleTexture() {
     bool linear = SH_HAS(SH_LINEAR) && u_modes.z > 0.5;
-#ifdef SH_SCENE_QUAD
+#if defined(SH_SCENE_QUAD) || defined(SH_SCENE_CASTER)
     if (!SH_HAS(SH_CLASSES)) return SamplePlain(linear);
 #endif
     int levels = SH_HAS(SH_MIPS) ? int(u_mat2.x + 0.5) : 1;
@@ -1346,6 +1346,13 @@ void main() {
         depth += v_setback.x * slope * v_setback.y;
     }
     gl_FragDepth = clamp(depth, 0.0, 1.0);
+#endif
+#ifdef SH_SCENE_CASTER
+    // The depth pass of a surface without holes.
+    if (!SH_HAS(SH_TINT) && !SH_HAS(SH_MIXED) && !SH_HAS(SH_HOLES)) {
+        fragColor = vec4(0.0);
+        return;
+    }
 #endif
     int blend = int(u_mat.x + 0.5);
     // The water's texels are its picture (scene.h WaterPicture).

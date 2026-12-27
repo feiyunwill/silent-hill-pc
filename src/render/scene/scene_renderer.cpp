@@ -542,6 +542,10 @@ struct SceneRenderer::Impl {
         return cut_pipeline(whole, kind == kLateSeams ? seam_late_desc : colour.descs[kind][blend],
                             kind * kBlendCount + blend, cuts);
     }
+    PipelineH pick_caster(bool tint, std::uint32_t cuts) {
+        const PipelineH whole = tint ? caster_tint : caster;
+        return cuts == 0 ? whole : cut_pipeline(whole, tint ? caster_tint_desc : caster_desc, tint ? 254 : 255, cuts);
+    }
     // `slot`: which pipeline it is, a byte. The whole one until the background has built the cut one.
     PipelineH cut_pipeline(PipelineH whole, const PipelineDesc& of, int slot, std::uint32_t cuts) {
         CutPipeline& c = cut_pipelines[(std::uint64_t{cuts} << 8) | static_cast<std::uint32_t>(slot)];
@@ -2012,7 +2016,14 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
     };
     PipelineH bound;
     auto bind = [&](PipelineH p) {
-        if (casters) p = layer == Layer::ShadowTint ? im.caster_tint : im.caster;
+        if (casters) {
+            const bool tint = layer == Layer::ShadowTint;
+            // A phone's caster reads its texture as the colour pass does, and not at all where it has no holes.
+            p = im.pick_caster(tint, !im.fs_quad ? 0u
+                                                 : (tint ? 0u : kCutTint) | (mixed ? 0u : kCutMixed) |
+                                                       (im.mip_levels.empty() ? kCutMips : 0u) |
+                                                       (view.fs.modes[2] > 0.5f ? 0u : kCutLinear) | texel_cuts());
+        }
         if (layer == Layer::ShadowTint) im.tint_frame = im.frame_no;
         if (p != bound) {
             pass.bindPipeline(p);
