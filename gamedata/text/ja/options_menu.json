@@ -278,6 +278,8 @@
     "ui.options.value.smooth": "スムーズ",
     "ui.options.render_scale": "レンダースケール",
     "ui.options.render_scale.help": "ウィンドウに対する描画解像度。100%を超えると鮮明になり、重くなります。",
+    "ui.options.steady_rate": "自動解像度",
+    "ui.options.steady_rate.help": "グラフィックスがフレームレート上限に追いつかないとき解像度を下げます。レンダースケールは超えません。",
     "ui.options.shadow_filter": "影のぼかし",
     "ui.options.shadow_filter.help": "懐中電灯の影の輪郭を柔らかくします。",
     "ui.options.water_reflections": "水面の反射",

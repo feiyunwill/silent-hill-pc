@@ -66,7 +66,7 @@ struct PictureShape {
     int native_render = 0;
     int present_scale = 2;
     float render_scale = 1.0f;
-    int steady_rate = 0;  // the frame rate held by a smaller scene, 0 = off (steady_rate)
+    int steady_rate = -1;  // the frame rate held by a smaller scene, 0 = off, -1 by the GPU (steady_rate)
     int frame_rate = 0;   // the frames a second that can come now (the pacer, a phone's display), 0 = no limit
     int ui2d_wide_frames = 0;  // frames left that draw scaled 2D at the wide width
     int widescreen_mode = 1;

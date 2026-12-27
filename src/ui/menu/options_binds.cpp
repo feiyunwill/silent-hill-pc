@@ -568,6 +568,23 @@ void register_grouped(sh::menu::Registry& reg)
     scale.texts = []() { return std::vector<std::string>{"50%", "200%"}; };
     reg.native_setting("setting.render_scale", std::move(scale));
 
+    // Automatic resolution (steady_rate): on holds the frame cap. Until it is chosen the GPU decides, and the row shows
+    // what it decided.
+    sh::menu::NativeSetting steady;
+    const auto steady_on = []() {
+        const sh::gpu::Renderer* r = sh::gpu::renderer();
+        return r != nullptr && r->steady();
+    };
+    steady.step = [steady_on](int) {
+        const int rate = steady_on() ? 0 : sh::gpu::kSteadyMost;
+        sh::config::settings().steadyRate = rate;
+        sh::render::picture().steady_rate = rate;
+        sh::config::save_value("steady_rate", std::to_string(rate).c_str());
+    };
+    steady.text = [steady_on]() { return std::string(steady_on() ? "ui.menu.on" : "ui.menu.off"); };
+    steady.texts = []() { return std::vector<std::string>{"ui.menu.off", "ui.menu.on"}; };
+    reg.native_setting("setting.steady_rate", std::move(steady));
+
     // The beam's brightness and size, as the Modern style calibrates them (flashlight_intensity, flashlight_size).
     for (const char* key : {"flashlight_intensity", "flashlight_size"}) {
         sh::menu::NativeSetting beam;

@@ -278,6 +278,8 @@
     "ui.options.value.smooth": "부드럽게",
     "ui.options.render_scale": "렌더 배율",
     "ui.options.render_scale.help": "창 크기에 대한 화면 해상도. 100%를 넘으면 더 선명하지만 느려집니다.",
+    "ui.options.steady_rate": "자동 해상도",
+    "ui.options.steady_rate.help": "그래픽 카드가 프레임 제한을 따라가지 못하면 해상도를 낮춥니다. 렌더 배율을 넘지 않습니다.",
     "ui.options.shadow_filter": "그림자 부드러움",
     "ui.options.shadow_filter.help": "손전등 그림자의 가장자리를 부드럽게 합니다.",
     "ui.options.water_reflections": "물 반사",

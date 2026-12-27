@@ -278,6 +278,8 @@
     "ui.options.value.smooth": "Morbida",
     "ui.options.render_scale": "Scala di rendering",
     "ui.options.render_scale.help": "Risoluzione dell'immagine rispetto alla finestra. Oltre il 100% è più nitida e lenta.",
+    "ui.options.steady_rate": "Risoluzione automatica",
+    "ui.options.steady_rate.help": "Abbassa la risoluzione quando la scheda grafica non regge il limite fotogrammi. Mai oltre la scala di rendering.",
     "ui.options.shadow_filter": "Ombre morbide",
     "ui.options.shadow_filter.help": "Ammorbidisce i bordi delle ombre della torcia.",
     "ui.options.water_reflections": "Riflessi nell'acqua",

@@ -60,6 +60,16 @@ bool is_software_adapter(std::string_view adapter) {
     return false;
 }
 
+bool is_integrated_adapter(std::string_view adapter) {
+    const auto has = [&](std::string_view name) { return contains_nocase(adapter, name); };
+    if (is_software_adapter(adapter)) return false;
+    // Intel's cards are the Arc A and B series; "Arc(TM) Graphics" and "Arc(TM) 140V" are in the processor.
+    if (has("intel")) return !(has("arc") && (has(" a3") || has(" a5") || has(" a7") || has(" b5") || has(" b7")));
+    // AMD's in the processor are "Radeon Graphics", "Radeon Vega 8 Graphics", "Radeon 780M"; a card has RX or Pro.
+    if (has("radeon")) return has("graphics") && !has(" rx ") && !has(" pro ") && !has("firepro");
+    return has("apple m") || has("adreno") || has("mali");
+}
+
 void request_system_software_gl() {
 #ifndef _WIN32
     setenv("LIBGL_ALWAYS_SOFTWARE", "1", 0);

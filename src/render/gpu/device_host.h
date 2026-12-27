@@ -68,6 +68,7 @@ struct HostCaps {
     std::string glsl;         // GL_SHADING_LANGUAGE_VERSION
     float max_anisotropy = 0.f;  // 0 = no anisotropic filtering
     bool software = false;       // the renderer draws on the CPU (is_software_adapter)
+    bool integrated = false;     // a GPU inside the processor, a phone's among them
 };
 
 class DeviceHost {

@@ -88,15 +88,18 @@ const std::vector<int>& display_rates() {
 
 int display_rate_now() {
     static int rate = 0;
-#ifdef __ANDROID__
     static Uint64 next = 0;
-    if (const Uint64 now = SDL_GetTicks(); now >= next) {
+    if (const Uint64 now = SDL_GetTicks(); now >= next && g_window != nullptr) {
         next = now + 1000;
+#ifdef __ANDROID__
         const int hz = static_cast<int>(std::lround(std::atof(ask_activity("displayRate").c_str())));
         if (hz != rate) SH_LOG("[DISPLAY] the display runs at %d Hz", hz);
         rate = hz;
-    }
+#else
+        const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(g_window));
+        rate = mode != nullptr ? static_cast<int>(std::lround(mode->refresh_rate)) : 0;
 #endif
+    }
     return rate;
 }
 

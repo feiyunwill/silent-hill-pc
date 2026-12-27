@@ -278,6 +278,8 @@
     "ui.options.value.smooth": "Yumuşak",
     "ui.options.render_scale": "Çizim ölçeği",
     "ui.options.render_scale.help": "Pencereye göre görüntü çözünürlüğü. %100 üstü daha net ve daha yavaştır.",
+    "ui.options.steady_rate": "Otomatik çözünürlük",
+    "ui.options.steady_rate.help": "Ekran kartı kare hızı sınırına yetişemediğinde çözünürlüğü düşürür. Çizim ölçeğini aşmaz.",
     "ui.options.shadow_filter": "Gölge yumuşatma",
     "ui.options.shadow_filter.help": "Fener gölgelerinin kenarlarını yumuşatır.",
     "ui.options.water_reflections": "Su yansımaları",

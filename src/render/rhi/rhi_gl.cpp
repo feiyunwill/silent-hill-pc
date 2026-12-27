@@ -405,6 +405,8 @@ public:
     Result<void> readback(TextureH texture, const Rect& rect, std::span<std::byte> rgba8) override;
     void waitIdle() override { gl_.Finish(); }
     void setProfiling(bool on) override;
+    void setGpuClock(bool on) override { gpuClock_ = on; }
+    double takeGpuFrameMs() override;
     void countDraw(PrimitiveType primitive, std::uint32_t count) {
         ++drawCalls_;
         if (primitive == PrimitiveType::TriangleList) triangles_ += count / 3;
@@ -464,6 +466,8 @@ private:
     std::array<TimerQuery, 4> timerQueries_{};
     int activeTimer_ = -1;
     bool profiling_ = false;
+    bool gpuClock_ = false;
+    double gpuFrameMs_ = -1.0;
     bool memInfoNvx_ = false, memInfoAti_ = false, memInfoProbed_ = false;
     std::uint64_t gpuNs_ = 0;
     std::uint64_t appVramBytes_ = 0;  // what the live textures and buffers of this device take (profiler)
@@ -531,8 +535,15 @@ void GlDevice::collectTimerQueries() {
         std::uint64_t ns = 0;
         gl_.GetQueryObjectui64v(q.id, GL_QUERY_RESULT, &ns);
         gpuNs_ += ns;
+        gpuFrameMs_ = std::max(gpuFrameMs_, static_cast<double>(ns) / 1.0e6);
         q.pending = false;
     }
+}
+
+double GlDevice::takeGpuFrameMs() {
+    if (!gpuClock_) return -1.0;
+    collectTimerQueries();
+    return std::exchange(gpuFrameMs_, -1.0);
 }
 
 ProfileStats GlDevice::takeProfileStats() {
@@ -1098,7 +1109,7 @@ CommandList* GlDevice::begin() {
     open_ = true;
     swapchainAcquired_ = false;
     gl_.BindVertexArray(vao_);
-    if (profiling_ && activeTimer_ < 0) {
+    if ((profiling_ || gpuClock_) && activeTimer_ < 0) {
         collectTimerQueries();
         for (std::size_t i = 0; i < timerQueries_.size(); ++i) {
             TimerQuery& q = timerQueries_[i];

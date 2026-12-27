@@ -278,6 +278,8 @@
     "ui.options.value.smooth": "Smooth",
     "ui.options.render_scale": "Render Scale",
     "ui.options.render_scale.help": "Picture resolution against the window. Above 100% is sharper and slower.",
+    "ui.options.steady_rate": "Automatic Resolution",
+    "ui.options.steady_rate.help": "Lowers the resolution where the graphics card cannot keep up, up to the FPS limit. Never above Render Scale.",
     "ui.options.shadow_filter": "Shadow Smoothing",
     "ui.options.shadow_filter.help": "Softens the edges of the flashlight's shadows.",
     "ui.options.water_reflections": "Water Reflections",

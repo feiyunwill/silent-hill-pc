@@ -6,23 +6,27 @@
 
 namespace sh::gpu {
 
+inline constexpr int kSteadyMost = 240;  // above most screens: what is held is the frame cap
+
 class Steady {
 public:
     static constexpr float kLeast = 0.4f;  // the smallest scene, in the screen's lines
-    static constexpr float kFirst = 0.5f;  // the one to begin with
+    // The one to begin with: a phone's driver resets a GPU that is late with the first frames.
+    static constexpr float kFirstOnPhone = 0.5f;
+    float first = 1.0f;
 
     // Once a frame. `frame`: the time since the last one, `gpu`: what the GPU took for the frames that finished since
     // (negative: none did), `goal`: the time a frame may take, 0 = off; all in milliseconds. `set`: the render scale
     // the player set. Returns the scale to draw with.
     float step(float frame, float gpu, float goal, float set) {
         if (goal <= 0.0f || set <= kLeast) {
-            *this = {};
+            forget();
             return set;
         }
         if (set != set_) {
-            *this = {};
+            forget();
             set_ = set;
-            scale_ = std::min(kFirst, set);
+            scale_ = std::min(first, set);
         }
         if (goal != goal_) {
             // A menu or a scene at 60 between play at 120 has the time for a larger picture; play goes on with its own.
@@ -32,13 +36,17 @@ public:
             patience_ = kPatience;
             restart();
         }
-        if (frame <= 0.0f || frame > kLoad) {  // something was loaded: what follows may be another place
+        // One frame as long as that was a load, and what follows may be another place; one after another is a GPU that
+        // needs so long for each.
+        long_ = frame > kLoad && gpu > kTooLong ? long_ + 1 : 0;
+        if (frame <= 0.0f || (frame > kLoad && long_ < 3)) {
             patience_ = kPatience;
             restart();
             return scale_;
         }
-        if (++frames_ <= 0) return scale_;  // these were still drawn at the size from before
+        if (++frames_ <= 0 && long_ < 3) return scale_;  // these were still drawn at the size from before
         if (gpu > kTooLong) {
+            long_ = 0;
             change(std::max(std::sqrt(kTooLong * 0.8f / gpu), 0.5f));
             return scale_;
         }
@@ -73,6 +81,11 @@ private:
     static constexpr float kLoad = 250.0f;
     static constexpr float kTooLong = 60.0f;  // a phone's driver resets a GPU that works on one frame for too long
 
+    void forget() {
+        const float keep = first;
+        *this = {};
+        first = keep;
+    }
     void restart() {
         time_ = gpu_ = calm_ = 0.0f;
         timed_ = 0;
@@ -88,7 +101,7 @@ private:
     float set_ = 0.0f, scale_ = 1.0f;
     float goal_ = 0.0f, quick_ = 0.0f;  // the scale held before the goal became longer
     float time_ = 0.0f, gpu_ = 0.0f, calm_ = 0.0f, patience_ = kPatience, since_raise_ = kRegret;
-    int frames_ = 0, timed_ = 0;
+    int frames_ = 0, timed_ = 0, long_ = 0;
 };
 
 }  // namespace sh::gpu

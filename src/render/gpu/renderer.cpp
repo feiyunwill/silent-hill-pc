@@ -103,10 +103,18 @@ rhi::Device& Renderer::device() { return host_->device(); }
 
 rhi::PrimRenderer& Renderer::prims() { return *prims_; }
 
+int Renderer::steady_rate() const {
+    const int set = render::picture().steady_rate;
+    if (set >= 0) return set;
+    const HostCaps& caps = host_->caps();
+    return phone_gpu() || (caps.integrated && !caps.software) ? kSteadyMost : 0;
+}
+
 void Renderer::hold_rate() {
     // Not above the rate the frames come at: one the game does not run at can never be held.
     const int most = render::picture().frame_rate;
-    const int rate = most > 0 ? std::min(render::picture().steady_rate, most) : render::picture().steady_rate;
+    const int rate = most > 0 ? std::min(steady_rate(), most) : steady_rate();
+    if (phone_gpu()) steady_.first = Steady::kFirstOnPhone;
     rhi::Device& dev = host_->device();
     dev.setGpuClock(rate > 0);
     const auto now = std::chrono::steady_clock::now();

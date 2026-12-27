@@ -278,6 +278,8 @@
     "ui.options.value.smooth": "Fluide",
     "ui.options.render_scale": "Échelle de rendu",
     "ui.options.render_scale.help": "Résolution de l'image par rapport à la fenêtre. Au-delà de 100%, plus net et plus lent.",
+    "ui.options.steady_rate": "Résolution automatique",
+    "ui.options.steady_rate.help": "Baisse la résolution quand la carte graphique ne tient pas la limite d'images/s. Jamais au-dessus de l'échelle de rendu.",
     "ui.options.shadow_filter": "Lissage des ombres",
     "ui.options.shadow_filter.help": "Adoucit les bords des ombres de la lampe.",
     "ui.options.water_reflections": "Reflets dans l'eau",

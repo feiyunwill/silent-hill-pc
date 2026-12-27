@@ -312,6 +312,7 @@ bool DeviceHost::init_vulkan_native() {
         char vendor[16];
         std::snprintf(vendor, sizeof vendor, "0x%04x", vk->vendorId);
         caps_.vendor = vendor;
+        caps_.integrated = vk->deviceType == "integrated";
     }
     SH_LOG("[GPU] renderer: %s (%s)", std::string(backend_description(BackendKind::Vulkan)).c_str(), c.adapter.c_str());
     return true;
@@ -356,6 +357,7 @@ bool DeviceHost::init_vulkan() {
 
     const rhi::Caps& c = device_->caps();
     caps_.adapter = c.adapter;
+    caps_.integrated = is_integrated_adapter(c.adapter);
     caps_.version = c.driver;
     caps_.max_anisotropy = 16.f;  // SDL GPU clamps a sampler's anisotropy to what the device has
     SH_LOG("[GPU] renderer: %s; the game window is presented by %s (%s)%s",
@@ -374,6 +376,7 @@ void DeviceHost::probe_gl_caps() {
     SH_LOG("[GPU] OpenGL version: %s", caps_.version.c_str());
     SH_LOG("[GPU] GLSL version: %s", caps_.glsl.c_str());
     caps_.software = is_software_adapter(caps_.adapter);
+    caps_.integrated = is_integrated_adapter(caps_.adapter);
     if (caps_.software) SH_LOG("[GPU] %s draws on the CPU", caps_.adapter.c_str());
 
     // Core profile has no monolithic extension string: walk the indexed list.

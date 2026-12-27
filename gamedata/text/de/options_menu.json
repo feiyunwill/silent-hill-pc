@@ -278,6 +278,8 @@
     "ui.options.value.smooth": "Weich",
     "ui.options.render_scale": "Renderauflösung",
     "ui.options.render_scale.help": "Bildauflösung relativ zum Fenster. Über 100% schärfer, aber langsamer.",
+    "ui.options.steady_rate": "Automatische Auflösung",
+    "ui.options.steady_rate.help": "Senkt die Auflösung, wenn die Grafikkarte das Bildratenlimit nicht hält. Nie über der Renderauflösung.",
     "ui.options.shadow_filter": "Schattenglättung",
     "ui.options.shadow_filter.help": "Macht die Ränder der Lampenschatten weicher.",
     "ui.options.water_reflections": "Wasserspiegelungen",

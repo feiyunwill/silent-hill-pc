@@ -118,18 +118,19 @@ SH_TEST(settings_presets_preset_match)
     SH_CHECK(pr::style_for_preset(pr::kUltraRtx) == pr::kModern);
     SH_CHECK(!pr::preset_traces_rays(pr::kUltra) && pr::preset_traces_rays(pr::kUltraRtx));
     SH_CHECK(!pr::preset_traces_rays(pr::kCustom));
-    SH_CHECK(pr::preset_keys().size() == 43);
+    SH_CHECK(pr::preset_keys().size() == 42);
     // Every feature of RENDER.md section 14 is a preset key, so its own row turns the preset row Custom.
     for (std::string_view key :
          {"render_scale", "shadow_resolution", "shadow_filter", "msaa", "texture_filter", "hdr_frame", "bloom",
           "upscaler", "map_lights", "volumetric_fog", "ray_tracing", "rt_lights", "bullet_decals", "water_reflections",
-          "lamp_per_pixel", "light_quality", "steady_rate", "beam_shadow_layers", "beam_shadow_resolution"}) {
+          "lamp_per_pixel", "light_quality", "beam_shadow_layers", "beam_shadow_resolution"}) {
         bool found = false;
         for (std::string_view k : pr::preset_keys()) found = found || k == key;
         SH_CHECK(found);
     }
     // The AI upscalings are the player's own settings: no preset sets them, and they never make the preset Custom.
-    for (std::string_view key : {"model_upscaling", "texture_upscale"}) {
+    // Nor does one set the automatic resolution.
+    for (std::string_view key : {"model_upscaling", "texture_upscale", "steady_rate"}) {
         for (std::string_view k : pr::preset_keys()) SH_CHECK(k != key);
     }
     SH_CHECK(pr::value_name("load_screen_trail", 0) == "off");

@@ -278,6 +278,8 @@
     "ui.options.value.smooth": "ناعم",
     "ui.options.render_scale": "مقياس الرسم",
     "ui.options.render_scale.help": "دقة الصورة نسبة إلى النافذة. فوق 100% أوضح وأبطأ.",
+    "ui.options.steady_rate": "دقة تلقائية",
+    "ui.options.steady_rate.help": "تخفض الدقة عندما لا تلحق بطاقة الرسوم بحد الإطارات. لا تتجاوز مقياس الرسم أبدًا.",
     "ui.options.shadow_filter": "تنعيم الظلال",
     "ui.options.shadow_filter.help": "يلين حواف ظلال المصباح.",
     "ui.options.water_reflections": "انعكاسات الماء",

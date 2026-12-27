@@ -305,6 +305,7 @@ sh.menu.define(offers_restart({
         desktop(setting("resolution")),
         desktop(setting("fullscreen")),
         setting("render_scale"),
+        setting("steady_rate"),
         setting("fps_cap"),
     }, "screen"),
 }))

@@ -278,6 +278,8 @@
     "ui.options.value.smooth": "Suave",
     "ui.options.render_scale": "Escala de render",
     "ui.options.render_scale.help": "Resolución de la imagen respecto a la ventana. Más del 100% es más nítido y lento.",
+    "ui.options.steady_rate": "Resolución automática",
+    "ui.options.steady_rate.help": "Baja la resolución cuando la tarjeta gráfica no alcanza el límite de FPS. Nunca supera la escala de render.",
     "ui.options.shadow_filter": "Suavizado de sombras",
     "ui.options.shadow_filter.help": "Suaviza los bordes de las sombras de la linterna.",
     "ui.options.water_reflections": "Reflejos en el agua",

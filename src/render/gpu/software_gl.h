@@ -18,6 +18,9 @@ enum class SoftwareGl : int {
 // GDI generic implementation.
 bool is_software_adapter(std::string_view adapter);
 
+// True for a GPU inside the processor, by the name its driver gives it, where no device type says it (OpenGL).
+bool is_integrated_adapter(std::string_view adapter);
+
 // Force: asks the system's Mesa for llvmpipe (LIBGL_ALWAYS_SOFTWARE). Before the first GL window.
 void request_system_software_gl();
 

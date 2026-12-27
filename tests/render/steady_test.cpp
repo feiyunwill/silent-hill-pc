@@ -67,3 +67,12 @@ SH_TEST(steady_rate_keeps_the_size_of_a_faster_goal) {
     SH_CHECK(run(s, 14.0f, 20.0f) == 1.0f);
     SH_CHECK(s.step(kFast, 8.0f, kFast, 1.0f) <= play);
 }
+
+// A phone begins small, a PC with the whole picture; both keep that over a change of the player's own scale.
+SH_TEST(steady_rate_begins_by_the_gpu) {
+    Steady pc;
+    SH_CHECK(pc.step(kGoal, -1.0f, kGoal, 1.0f) == 1.0f && pc.step(kGoal, -1.0f, kGoal, 0.8f) == 0.8f);
+    Steady phone;
+    phone.first = Steady::kFirstOnPhone;
+    SH_CHECK(phone.step(kGoal, -1.0f, kGoal, 1.0f) == 0.5f && phone.step(kGoal, -1.0f, kGoal, 0.8f) == 0.5f);
+}

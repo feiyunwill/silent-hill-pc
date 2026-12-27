@@ -105,9 +105,12 @@ public:
     TemporalPass& temporal() { return *temporal_; }
     rhi::Device& device();
     rhi::PrimRenderer& prims();
+    // The scene's size follows the frame rate (steady_rate, by the GPU where it is not set).
+    bool steady() const { return steady_rate() > 0; }
 
 private:
     void hold_rate();  // steady_rate: this frame's render scale
+    int steady_rate() const;
     Renderer();
     std::unique_ptr<DeviceHost> host_;
     std::unique_ptr<Vram> vram_;

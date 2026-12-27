@@ -278,6 +278,8 @@
     "ui.options.value.smooth": "平滑",
     "ui.options.render_scale": "渲染比例",
     "ui.options.render_scale.help": "画面分辨率相对于窗口的比例。高于 100% 更清晰，但更慢。",
+    "ui.options.steady_rate": "自动分辨率",
+    "ui.options.steady_rate.help": "显卡跟不上帧率上限时降低分辨率。不会高于渲染比例。",
     "ui.options.shadow_filter": "阴影平滑",
     "ui.options.shadow_filter.help": "柔化手电筒阴影的边缘。",
     "ui.options.water_reflections": "水面反射",

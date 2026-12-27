@@ -13,7 +13,7 @@ namespace sh::platform {
 // desktop).
 const std::vector<int>& display_rates();
 
-// The rate the display runs at now, looked up once a second; 0 when unknown (a desktop). Battery saving and the
+// The rate the display runs at now, looked up once a second; 0 when unknown. A phone's battery saving and the
 // system's own settings hold it below the one asked for.
 int display_rate_now();
 

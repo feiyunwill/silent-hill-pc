@@ -56,8 +56,7 @@ struct PresetValues
     int   waterReflections;  // the characters mirrored under the console's water surface
     int   rayTracing;  // the ultra_rtx presets alone: the master switch and every effect under it
     int   lampPerPixel;          // the console's lamp on characters per pixel
-    int   lightQuality;          // phones: the lamp's light per pixel, else by vertices with an unfiltered shadow
-    int   steadyRate;            // the frame rate held by a smaller scene, 0 = off
+    int lightQuality;            // phones: the lamp's light per pixel, else by vertices with an unfiltered shadow
     int   beamShadowLayers;      // the other flashlights that cast shadows
     int   beamShadowResolution;  // their shadow tiles' side, 0 = the flashlight's map
 };
@@ -212,7 +211,7 @@ int   g_screen_lines = 0;  // a phone's or tablet's screen height (its shorter s
 //             second pixel, atmosphere_pass.cpp), the HDR frame with the soft tonemapper and bloom, and the volumetric
 //             fog, still at the screen's own lines;
 //   ultra     high plus TAA and god rays, at the screen's own lines.
-// Each holds the frame cap by drawing fewer lines where the GPU needs it (steady_rate, gpu/steady.h).
+// Whichever is chosen draws fewer lines where the GPU cannot hold the frame cap (steady_rate, gpu/steady.h).
 // None has the flakes' shadows (particle_shadows) or film grain; RenderPreset_PlatformLimits takes anisotropic
 // filtering, ray tracing and the AI upscaling away. ultra_rtx is not offered on a phone and reads as ultra there.
 //
@@ -222,7 +221,6 @@ int   g_screen_lines = 0;  // a phone's or tablet's screen height (its shorter s
 // Mobile draws at most three quarters of the screen's lines (and columns), the other presets all of them; steady_rate
 // takes as much of that as the GPU cannot draw in time.
 constexpr float kMobileScreenShare = 0.75f;
-constexpr int kPhoneSteadyRate = 240;  // above every screen: the frame cap is what is held
 
 // Trilinear is the most a phone filters: the anisotropic modes are taken by the shader itself (up to 16 taps, each a
 // bilinear quad of palette lookups), which is most of what made high's scene twice mobile's per pixel there.
@@ -240,7 +238,6 @@ float phone_scale(int preset, int screen)
 void phone_variant(int preset, PresetValues& v)
 {
     if (g_screen_lines <= 0) return;
-    v.steadyRate = kPhoneSteadyRate;
     if (preset == RENDER_PRESET_ORIGINAL) return;
     v.renderScale = phone_scale(preset, g_screen_lines);
     v.postProcess = 0;
@@ -453,7 +450,6 @@ extern "C" void RenderPreset_Apply(int preset, sh::config::Settings* cfg) {
     cfg->rtLights             = v.rayTracing;
     cfg->lampPerPixel = v.lampPerPixel;
     cfg->lightQuality = v.lightQuality;
-    cfg->steadyRate = v.steadyRate;
     cfg->beamShadowLayers = v.beamShadowLayers;
     cfg->beamShadowResolution = v.beamShadowResolution;
     if (preset == RENDER_PRESET_MOBILE)
@@ -501,9 +497,7 @@ extern "C" int RenderPreset_Matches(int preset, const sh::config::Settings* cfg)
            c.waterReflections == p.waterReflections && c.rayTracing == p.rayTracing && c.rtShadows == p.rtShadows &&
            c.rtReflections == p.rtReflections && c.rtGi == p.rtGi && c.rtLights == p.rtLights &&
            c.lampPerPixel == p.lampPerPixel && c.lightQuality == p.lightQuality &&
-           c.steadyRate == p.steadyRate &&
-           c.beamShadowLayers == p.beamShadowLayers &&
-           c.beamShadowResolution == p.beamShadowResolution;
+           c.beamShadowLayers == p.beamShadowLayers && c.beamShadowResolution == p.beamShadowResolution;
 }
 
 extern "C" void RenderSettings_Push(void)

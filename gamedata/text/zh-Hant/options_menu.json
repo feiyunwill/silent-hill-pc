@@ -278,6 +278,8 @@
     "ui.options.value.smooth": "平滑",
     "ui.options.render_scale": "渲染比例",
     "ui.options.render_scale.help": "畫面解析度相對於視窗的比例。高於 100% 更清晰，但更慢。",
+    "ui.options.steady_rate": "自動解析度",
+    "ui.options.steady_rate.help": "顯示卡跟不上幀率上限時降低解析度。不會高於渲染比例。",
     "ui.options.shadow_filter": "陰影平滑",
     "ui.options.shadow_filter.help": "柔化手電筒陰影的邊緣。",
     "ui.options.water_reflections": "水面反射",
