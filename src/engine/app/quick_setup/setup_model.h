@@ -55,8 +55,9 @@ enum class Availability {
 Availability renderer_availability(const Hardware& hw, Renderer renderer);
 Availability preset_availability(const Hardware& hw, Renderer renderer, const Preset& preset);
 
-// The renderer that fits the hardware: Vulkan on a discrete GPU that has it and wherever the system's OpenGL is a
-// legacy layer (macOS), OpenGL (close to the original and the lightest) everywhere else.
+// The renderer that fits the hardware: Vulkan on a GPU that has it (its pipelines hold only the code a draw needs,
+// which an integrated GPU gains the most from) and wherever the system's OpenGL is a legacy layer (macOS), OpenGL
+// everywhere else.
 Renderer recommend_renderer(const Hardware& hw);
 
 // The preset that fits the hardware on `renderer`: a CPU renderer gets original, an integrated GPU enhanced, a

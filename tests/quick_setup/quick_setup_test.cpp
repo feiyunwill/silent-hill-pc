@@ -54,17 +54,19 @@ SH_TEST(quick_setup_cpu_renderer_gets_the_lightest) {
     SH_CHECK(recommend_renderer(hw) == Renderer::Gl);
 }
 
-SH_TEST(quick_setup_integrated_gets_enhanced_on_gl) {
+SH_TEST(quick_setup_integrated_gets_enhanced_on_vulkan) {
     Hardware hw;
     hw.gl = true;
     hw.vulkan = true;
     hw.kind = GpuKind::Integrated;
     hw.vram_bytes = 2 * kGiB;
     const auto table = presets();
-    SH_CHECK(recommend_renderer(hw) == Renderer::Gl);
+    SH_CHECK(recommend_renderer(hw) == Renderer::Vulkan);
     SH_CHECK(recommend_preset(hw, Renderer::Gl, table) == "enhanced");
     SH_CHECK(recommend_preset(hw, Renderer::Vulkan, table) == "enhanced");
     SH_CHECK(renderer_availability(hw, Renderer::Vulkan) == Availability::Available);
+    hw.vulkan = false;
+    SH_CHECK(recommend_renderer(hw) == Renderer::Gl);
 }
 
 SH_TEST(quick_setup_legacy_gl_prefers_vulkan) {
