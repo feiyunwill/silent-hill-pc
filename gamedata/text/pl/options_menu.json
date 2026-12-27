@@ -278,7 +278,7 @@
     "ui.options.value.smooth": "Płynna",
     "ui.options.render_scale": "Skala renderowania",
     "ui.options.render_scale.help": "Rozdzielczość obrazu względem okna. Powyżej 100% ostrzej i wolniej.",
-    "ui.options.steady_rate": "Automatyczna rozdzielczość",
+    "ui.options.steady_rate": "Autorozdzielczość",
     "ui.options.steady_rate.help": "Obniża rozdzielczość, gdy karta graficzna nie nadąża za limitem klatek. Nigdy powyżej skali renderowania.",
     "ui.options.shadow_filter": "Wygładzanie cieni",
     "ui.options.shadow_filter.help": "Zmiękcza krawędzie cieni latarki.",

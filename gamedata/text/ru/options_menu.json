@@ -278,7 +278,7 @@
     "ui.options.value.smooth": "Плавный",
     "ui.options.render_scale": "Масштаб рендера",
     "ui.options.render_scale.help": "Разрешение картинки относительно окна. Больше 100% чётче, но медленнее.",
-    "ui.options.steady_rate": "Автоматическое разрешение",
+    "ui.options.steady_rate": "Авторазрешение",
     "ui.options.steady_rate.help": "Снижает разрешение, когда видеокарта не успевает за пределом FPS. Не выше масштаба рендера.",
     "ui.options.shadow_filter": "Сглаживание теней",
     "ui.options.shadow_filter.help": "Смягчает края теней фонарика.",
