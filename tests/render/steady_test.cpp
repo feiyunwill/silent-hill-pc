@@ -11,12 +11,12 @@ namespace {
 constexpr float kGoal = 1000.0f / 60.0f;
 
 // A GPU that takes `full` ms for a scene at scale 1, on a 60 Hz screen, for `seconds`.
-float run(Steady& s, float full, float seconds, float set = 1.0f, float* least = nullptr) {
-    float scale = s.step(kGoal, -1.0f, kGoal, set);
+float run(Steady& s, float full, float seconds, float set = 1.0f, float* least = nullptr, float goal = kGoal) {
+    float scale = s.step(goal, -1.0f, goal, set);
     for (float t = 0.0f; t < seconds * 1000.0f;) {
         const float gpu = full * scale * scale;
-        const float frame = std::max(gpu, kGoal);
-        scale = s.step(frame, gpu, kGoal, set);
+        const float frame = std::max(gpu, goal);
+        scale = s.step(frame, gpu, goal, set);
         if (least) *least = std::min(*least, scale);
         t += frame;
     }
@@ -56,4 +56,14 @@ SH_TEST(steady_rate_leaves_a_slow_cpu_alone) {
     float scale = 1.0f;
     for (int i = 0; i < 300; ++i) scale = s.step(33.3f, 8.0f, kGoal, 1.0f);
     SH_CHECK(scale == 1.0f);
+}
+
+// Play at the 120 of a phone's screen, a menu that keeps 60 over it: play goes on at the size it had found.
+SH_TEST(steady_rate_keeps_the_size_of_a_faster_goal) {
+    Steady s;
+    constexpr float kFast = 1000.0f / 120.0f;
+    const float play = run(s, 14.0f, 20.0f, 1.0f, nullptr, kFast);
+    SH_CHECK(play > 0.6f && play < 0.8f);
+    SH_CHECK(run(s, 14.0f, 20.0f) == 1.0f);
+    SH_CHECK(s.step(kFast, 8.0f, kFast, 1.0f) <= play);
 }

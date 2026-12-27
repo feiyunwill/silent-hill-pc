@@ -104,7 +104,9 @@ rhi::Device& Renderer::device() { return host_->device(); }
 rhi::PrimRenderer& Renderer::prims() { return *prims_; }
 
 void Renderer::hold_rate() {
-    const int rate = render::picture().steady_rate;
+    // Not above the rate the frames come at: one the game does not run at can never be held.
+    const int most = render::picture().frame_rate;
+    const int rate = most > 0 ? std::min(render::picture().steady_rate, most) : render::picture().steady_rate;
     rhi::Device& dev = host_->device();
     dev.setGpuClock(rate > 0);
     const auto now = std::chrono::steady_clock::now();

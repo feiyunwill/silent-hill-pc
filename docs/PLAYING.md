@@ -121,7 +121,7 @@ Vulkan is the choice for any current GPU: all the newer graphics need it. OpenGL
 
 The game follows the original "about 1:1". What differs by default:
 
-- **Frame rate**: 60 fps by default (`fps_cap`); the simulation keeps the original's rules by measuring time in scanlines, and above 60 fps it keeps the 60 Hz step. A slow frame is caught up by several normal steps, so results do not depend on the machine.
+- **Frame rate**: 60 fps by default (`fps_cap`); a phone offers the rates its screen has (90, 120, 144 Hz) and starts at the highest when its GPU is a strong one (it can trace rays), and draws the scene smaller where the GPU cannot keep up; the simulation keeps the original's rules by measuring time in scanlines, and above 60 fps it keeps the 60 Hz step. A slow frame is caught up by several normal steps, so results do not depend on the machine.
 - **Loading is instant** (`cd_fast_load`); `cd_speed_ps1 = 1` restores the console's disc pace. All map cells are loaded at once; collision for logic still covers the original's window of cells.
 - **Widescreen, resolution, graphics presets, controls and camera styles** are options of the PC version; `original` and the classic control style give the console's picture and controls.
 

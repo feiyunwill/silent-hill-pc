@@ -66,7 +66,9 @@
 #include "engine/mods/mods_admin.h"
 #include "engine/mods/registry.h"
 #include "formats/common/json.h"
+#include "engine/loop/frame_caps.h"
 #include "engine/platform/disc.h"
+#include "engine/platform/display_rate.h"
 #include "engine/platform/host_api.h"
 #include "engine/platform/window.h"
 #include "engine/runtime/game_hooks.h"
@@ -89,6 +91,7 @@
 #include "render/gpu/render_state.h"
 #include "render/gpu/renderer.h"
 #include "render/post/hdr.h"
+#include "render/rhi/rhi_vulkan.h"
 #include "render/post/temporal.h"
 #include "render/rhi/shader_overrides.h"
 #include "render/settings/render_preset.h"
@@ -161,18 +164,38 @@ void phone_screen_before_config() {
 
 // A phone shows every frame at the display's own rhythm (FIFO, the display asked for the frame cap: display_rate.h):
 // an unsynced present only heats it up. Its window is the whole screen whatever config.cfg says (device_host.cpp).
-// Its frame caps are 30, 60 and 120 (Options offers those the display can show).
+// Its frame caps are 30, 60 and the display's rates above it.
 void phone_settings_after_config() {
 #ifdef __ANDROID__
     sh::config::settings().vsync = 1;
     sh::config::settings().presentMode = 1;
     sh::config::settings().refreshRate = 0;
     sh::config::settings().fullscreen = 2;
-    if (sh::config::settings().fpsCap != 30 && sh::config::settings().fpsCap != 120) sh::config::settings().fpsCap = 60;
+    sh::config::settings().fpsCap =
+        sh::loop::frame_cap_for(sh::config::settings().fpsCap, sh::platform::phone_frame_caps());
     // Vulkan native or SDL GPU over Vulkan: there is no OpenGL ES backend, so gl (the desktop default) means vulkan.
     const std::optional<sh::gpu::BackendKind> backend = sh::gpu::backend_from_name(sh::config::settings().renderer);
     if (!backend || *backend == sh::gpu::BackendKind::Gl) set_text(sh::config::settings().renderer, "vulkan");
     RenderPreset_PlatformLimits(&sh::config::settings());
+#endif
+}
+
+// A strong phone plays at the most its screen shows, once: from then on fps_cap is the player's. A GPU that can trace
+// rays is a strong one (2022 and later: Adreno 740, Immortalis, Xclipse); steady_rate holds the rate there.
+void phone_frame_cap_by_screen(sh::gpu::DeviceHost& host) {
+#ifdef __ANDROID__
+    if (sh::config::settings().fpsCapByScreen == 0) return;
+    sh::config::settings().fpsCapByScreen = 0;
+    const sh::rhi::VulkanCaps* vk = sh::rhi::vulkanCaps(host.device());
+    const int most = sh::platform::phone_frame_caps().back();
+    const bool strong = vk != nullptr && vk->rayQuery;
+    SH_LOG_INFO(RENDER, "fps_cap: the screen shows up to %d Hz, the GPU %s", most,
+                strong ? "is a strong one: that is the cap" : "is not a strong one: 60 stays");
+    if (!strong || most <= 60) return;
+    sh::config::settings().fpsCap = most;
+    sh::config::save_value("fps_cap", std::to_string(most).c_str());
+#else
+    (void)host;
 #endif
 }
 
@@ -641,7 +664,7 @@ bool open_window() {
         return false;
     }
     sh::platform::set_window_resized_hook(on_window_resized);
-    const auto& host = sh::gpu::renderer()->host();
+    auto& host = sh::gpu::renderer()->host();
     if (const auto asked = sh::gpu::backend_from_name(sh::config::settings().renderer);
         asked && *asked != host.backend()) {
         SH_LOG_WARN(RENDER, "renderer: %s is not available here; running %s", sh::config::settings().renderer,
@@ -651,6 +674,7 @@ bool open_window() {
     SH_LOG_INFO(RENDER, "window %dx%d; GPU %s (%s), driver %s", sh::config::settings().windowWidth,
                 sh::config::settings().windowHeight, caps.adapter.c_str(), caps.vendor.c_str(), caps.version.c_str());
     lighten_for_cpu_renderer(caps);
+    phone_frame_cap_by_screen(host);
 
     if (g_window != nullptr) {
         // Text input attaches the system's input method to the window, and a CJK one then swallows every key

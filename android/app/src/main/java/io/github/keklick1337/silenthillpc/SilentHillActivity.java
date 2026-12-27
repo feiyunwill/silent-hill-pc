@@ -180,7 +180,7 @@ public class SilentHillActivity extends SDLActivity {
 
     /**
      * The refresh rates of the display's modes at its current resolution, joined by commas ("60.0,120.0"); the game
-     * offers a frame cap of 120 only where the screen can show it. Empty when the display is not known.
+     * offers them as its frame caps. Empty when the display is not known.
      */
     public static String displayRates(String unused) {
         Context context = SDL.getContext();
@@ -204,6 +204,51 @@ public class SilentHillActivity extends SDLActivity {
             rates.append(mode.getRefreshRate());
         }
         return rates.toString();
+    }
+
+    /**
+     * Asks for the display's mode of `rate` Hz at the current size while the game's window shows; a rate no mode has
+     * withdraws the request. For systems that keep to 60 Hz whatever the surface asks for, and those before
+     * Android 11, where a surface cannot ask.
+     */
+    public static String preferDisplayRate(String rate) {
+        Context context = SDL.getContext();
+        if (!(context instanceof android.app.Activity)) {
+            return "";
+        }
+        android.app.Activity activity = (android.app.Activity) context;
+        int wanted = Integer.parseInt(rate);
+        activity.runOnUiThread(() -> {
+            Display display = activity.getWindowManager().getDefaultDisplay();
+            if (display == null) {
+                return;
+            }
+            Display.Mode current = display.getMode();
+            int id = 0;
+            for (Display.Mode mode : display.getSupportedModes()) {
+                if (mode.getPhysicalWidth() == current.getPhysicalWidth()
+                        && mode.getPhysicalHeight() == current.getPhysicalHeight()
+                        && Math.round(mode.getRefreshRate()) == wanted) {
+                    id = mode.getModeId();
+                }
+            }
+            android.view.WindowManager.LayoutParams attributes = activity.getWindow().getAttributes();
+            if (attributes.preferredDisplayModeId != id) {
+                attributes.preferredDisplayModeId = id;
+                activity.getWindow().setAttributes(attributes);
+            }
+        });
+        return "";
+    }
+
+    /** The refresh rate the display runs at now (src/engine/platform/display_rate.cpp). */
+    public static String displayRate(String unused) {
+        Context context = SDL.getContext();
+        if (!(context instanceof android.app.Activity)) {
+            return "";
+        }
+        Display display = ((android.app.Activity) context).getWindowManager().getDefaultDisplay();
+        return display == null ? "" : Float.toString(display.getRefreshRate());
     }
 
     /**

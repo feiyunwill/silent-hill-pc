@@ -1,16 +1,19 @@
 // Host frame: the begin and end of a rendered frame, the swap interval choice and screenshots.
 #include "engine/app/command_script.h"
+#include "engine/loop/frame_caps.h"
 #include "engine/loop/frame_view.h"
 #include "engine/debug/command_services.h"
 #include "engine/platform/display_rate.h"
 #include "engine/platform/host_state.h"
 
+#include <algorithm>
 #include <vector>
 
 #include "engine/config/pc_config.h"
 #include "engine/timing/vblank.h"
 #include "input/pad.h"
 #include "render/gpu/frame_driver.h"
+#include "render/gpu/render_state.h"
 #include "render/gpu/renderer.h"
 
 
@@ -66,9 +69,12 @@ bool sh::platform::begin_frame()
         return false;
 
     sh::gpu::set_swap_interval(wanted_swap_interval());
-    // A phone runs its display at the frame cap (60 at least: scenes and most menus show a frame every blank), so
-    // FIFO presents every frame for the same time.
-    sh::platform::request_frame_rate(sh::config::settings().fpsCap > 60 ? sh::config::settings().fpsCap : 60);
+    // A phone runs its display at the rate the frames come at, so FIFO presents every one for the same time.
+    const int rate = sh::loop::frame_timing().rate;
+    sh::platform::request_frame_rate(sh::loop::screen_rate_for(rate, sh::config::settings().fpsCap));
+    // What steady_rate can hold: not more than the display shows.
+    const int shown = sh::platform::display_rate_now();
+    sh::render::picture().frame_rate = rate > 0 && shown > 0 ? std::min(rate, shown) : std::max(rate, shown);
     // Clears the frame and, while the game is frozen, draws the captured frame again under this
     // frame's UI (render/gpu/frame_driver.h).
     sh::gpu::frame_begin();

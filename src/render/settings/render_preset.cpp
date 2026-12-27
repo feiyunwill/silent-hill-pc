@@ -208,10 +208,11 @@ int   g_screen_lines = 0;  // a phone's or tablet's screen height (its shorter s
 //             desktop's ultra without its frame effects: the map's lamps, the extra lamps, the sun with its shadow map,
 //             the lamp's light and shadow as mobile has them (a held light shares the map, 7.9), the sun's taps halved
 //             (shadow_filter 0); no TAA, ambient occlusion, HDR frame, bloom or volumetric fog;
-//   high      enhanced with the flashlight per pixel (light_quality 1), plus ambient occlusion (estimated at every second pixel, atmosphere_pass.cpp), the HDR frame
-//             with the soft tonemapper and bloom, and the volumetric fog, still at the screen's own lines;
+//   high      enhanced with the flashlight per pixel (light_quality 1), plus ambient occlusion (estimated at every
+//             second pixel, atmosphere_pass.cpp), the HDR frame with the soft tonemapper and bloom, and the volumetric
+//             fog, still at the screen's own lines;
 //   ultra     high plus TAA and god rays, at the screen's own lines.
-// Each holds 60 fps by drawing fewer lines where the GPU needs it (steady_rate, gpu/steady.h).
+// Each holds the frame cap by drawing fewer lines where the GPU needs it (steady_rate, gpu/steady.h).
 // None has the flakes' shadows (particle_shadows) or film grain; RenderPreset_PlatformLimits takes anisotropic
 // filtering, ray tracing and the AI upscaling away. ultra_rtx is not offered on a phone and reads as ultra there.
 //
@@ -221,7 +222,7 @@ int   g_screen_lines = 0;  // a phone's or tablet's screen height (its shorter s
 // Mobile draws at most three quarters of the screen's lines (and columns), the other presets all of them; steady_rate
 // takes as much of that as the GPU cannot draw in time.
 constexpr float kMobileScreenShare = 0.75f;
-constexpr int kPhoneSteadyRate = 60;
+constexpr int kPhoneSteadyRate = 240;  // above every screen: the frame cap is what is held
 
 // Trilinear is the most a phone filters: the anisotropic modes are taken by the shader itself (up to 16 taps, each a
 // bilinear quad of palette lookups), which is most of what made high's scene twice mobile's per pixel there.
@@ -518,10 +519,7 @@ extern "C" void RenderSettings_Push(void)
     sh::render::graphics().water_reflections = sh::config::settings().waterReflections ? 1 : 0;
     sh::render::graphics().lamp_per_pixel = sh::config::settings().lampPerPixel ? 1 : 0;
     sh::render::graphics().light_quality = sh::config::settings().lightQuality ? 1 : 0;
-    // Not above the frame cap: a rate the game does not run at can never be held.
-    const int cap = sh::config::settings().fpsCap;
-    sh::render::picture().steady_rate =
-        cap > 0 ? std::min(sh::config::settings().steadyRate, cap) : sh::config::settings().steadyRate;
+    sh::render::picture().steady_rate = sh::config::settings().steadyRate;
     sh::render::graphics().beam_shadow_layers = sh::config::settings().beamShadowLayers;
     sh::render::graphics().beam_shadow_resolution = sh::config::settings().beamShadowResolution;
     sh::render::graphics().water_glints = sh::config::settings().waterGlints;

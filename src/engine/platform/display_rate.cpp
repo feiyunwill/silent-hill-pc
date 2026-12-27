@@ -8,6 +8,7 @@
 #include <string>
 
 #include "engine/log/sh_log.h"
+#include "engine/loop/frame_caps.h"
 #include "engine/platform/host_state.h"
 
 #ifdef __ANDROID__
@@ -21,17 +22,17 @@ namespace sh::platform {
 namespace {
 
 #ifdef __ANDROID__
-// The activity's static String displayRates(String): the rates of the display's modes at its current size, joined
-// by commas (android/.../SilentHillActivity.java).
-std::string activity_rates() {
+// A static String method(String) of the activity (android/.../SilentHillActivity.java): displayRates, the rates of the
+// display's modes at its current size joined by commas, displayRate, the one it runs at, or preferDisplayRate.
+std::string ask_activity(const char* name, const char* with = "") {
     auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
     auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
     if (env == nullptr || activity == nullptr) return {};
     std::string out;
     jclass type = env->GetObjectClass(activity);
-    jmethodID method = env->GetStaticMethodID(type, "displayRates", "(Ljava/lang/String;)Ljava/lang/String;");
+    jmethodID method = env->GetStaticMethodID(type, name, "(Ljava/lang/String;)Ljava/lang/String;");
     if (method != nullptr) {
-        jstring arg = env->NewStringUTF("");
+        jstring arg = env->NewStringUTF(with);
         auto result = static_cast<jstring>(env->CallStaticObjectMethod(type, method, arg));
         if (result != nullptr) {
             if (const char* text = env->GetStringUTFChars(result, nullptr)) {
@@ -66,9 +67,9 @@ const std::vector<int>& display_rates() {
     static std::vector<int> rates;
     static bool asked = false;
 #ifdef __ANDROID__
-    if (!asked && g_window != nullptr) {
+    if (!asked) {
         asked = true;
-        const std::string text = activity_rates();
+        const std::string text = ask_activity("displayRates");
         std::size_t at = 0;
         while (at < text.size()) {
             std::size_t end = text.find(',', at);
@@ -85,31 +86,48 @@ const std::vector<int>& display_rates() {
     return rates;
 }
 
-std::vector<int> phone_frame_caps() {
-    std::vector<int> caps = {30, 60};
-    const std::vector<int>& rates = display_rates();
-    if (std::any_of(rates.begin(), rates.end(), [](int hz) { return hz >= 119; })) caps.push_back(120);
-    return caps;
+int display_rate_now() {
+    static int rate = 0;
+#ifdef __ANDROID__
+    static Uint64 next = 0;
+    if (const Uint64 now = SDL_GetTicks(); now >= next) {
+        next = now + 1000;
+        const int hz = static_cast<int>(std::lround(std::atof(ask_activity("displayRate").c_str())));
+        if (hz != rate) SH_LOG("[DISPLAY] the display runs at %d Hz", hz);
+        rate = hz;
+    }
+#endif
+    return rate;
 }
+
+std::vector<int> phone_frame_caps() { return sh::loop::frame_caps_of(display_rates()); }
 
 void request_frame_rate(int fps) {
 #ifdef __ANDROID__
     static void* asked_window = nullptr;
     static int asked_fps = -1;
+    static int wished = 0, wished_for = 0;
     if (g_window == nullptr) return;
     void* window =
         SDL_GetPointerProperty(SDL_GetWindowProperties(g_window), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
-    if (window == nullptr || (window == asked_window && fps == asked_fps)) return;
+    // A new rate counts once it stays: a door or a message lasts a frame or two, and a change of the mode can be seen.
+    wished_for = fps == wished ? wished_for + 1 : 0;
+    wished = fps;
+    if (window == nullptr || (window == asked_window && (fps == asked_fps || wished_for < 20))) return;
     asked_window = window;
     asked_fps = fps;
+    // Above 60 the window names the mode as well: some systems keep to 60 Hz whatever the surface asks for.
+    ask_activity("preferDisplayRate", std::to_string(fps > 60 ? fps : 0).c_str());
     const SetFrameRate fn = set_frame_rate_fn();
     if (fn == nullptr) {
         SH_LOG("[DISPLAY] the system cannot be asked for a frame rate (before Android 11)");
         return;
     }
-    // A fixed source: the display runs at the rate or at a multiple of it, so every frame shows equally long.
-    const int32_t r = fn(static_cast<ANativeWindow*>(window), static_cast<float>(std::max(fps, 0)),
-                         ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+    // A fixed source: the display runs at the rate or at a multiple of it, so every frame shows equally long. Above 60
+    // that leaves a display whose system keeps to 60 where it is; only the default kind may go beyond.
+    const int8_t kind =
+        fps > 60 ? ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT : ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE;
+    const int32_t r = fn(static_cast<ANativeWindow*>(window), static_cast<float>(std::max(fps, 0)), kind);
     SH_LOG("[DISPLAY] asked the display for %d Hz (%s)", fps, r == 0 ? "ok" : "refused");
 #else
     (void)fps;

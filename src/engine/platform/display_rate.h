@@ -10,10 +10,14 @@
 namespace sh::platform {
 
 // The refresh rates (Hz, rounded, ascending) the display offers at its current resolution; empty when unknown (a
-// desktop, or before the window).
+// desktop).
 const std::vector<int>& display_rates();
 
-// The frame caps the Options row offers on a phone: 30, 60, and 120 when the display can run at 120 Hz.
+// The rate the display runs at now, looked up once a second; 0 when unknown (a desktop). Battery saving and the
+// system's own settings hold it below the one asked for.
+int display_rate_now();
+
+// The frame caps the Options row offers on a phone: 30, 60 and the display's rates above it.
 std::vector<int> phone_frame_caps();
 
 // Asks the system to run the display at `fps` while the game's window shows (Android: the surface's frame rate as a

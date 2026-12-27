@@ -27,6 +27,7 @@
 #include "engine/app/texture_upscale_run.h"
 #include "engine/config/pc_config.h"
 #include "engine/log/sh_log.h"
+#include "engine/loop/frame_caps.h"
 #include "engine/menu/menu_model.h"
 #include "engine/mods/mods_admin.h"
 #include "engine/platform/display_rate.h"
@@ -792,10 +793,9 @@ void register_interface(sh::menu::Registry& reg)
         sh::menu::NativeSetting cap;
         cap.step = [](int dir) {
             const std::vector<int> caps = sh::platform::phone_frame_caps();
-            int at = 0;
-            for (int i = 0; i < static_cast<int>(caps.size()); i++) {
-                if (caps[static_cast<std::size_t>(i)] <= sh::config::settings().fpsCap) at = i;
-            }
+            const auto now =
+                std::find(caps.begin(), caps.end(), sh::loop::frame_cap_for(sh::config::settings().fpsCap, caps));
+            int at = static_cast<int>(now - caps.begin());
             at = pr::step_choice(at, static_cast<int>(caps.size()), dir);
             sh::ui::pc_settings::set_int("fps_cap", caps[static_cast<std::size_t>(at)]);
         };

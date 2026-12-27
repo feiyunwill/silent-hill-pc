@@ -17,7 +17,8 @@ namespace sh::config {
 //   11: msg_voice_tail_ms 1000 -> 500    12: pad_quick_turn leftshoulder -> leftshoulder+rightshoulder (classic)
 //   13: control_style ots -> tps; crosshair, crosshair_fps_aim_only, crosshair_hide_melee 0 -> 1
 //   14: crosshair_size, a percentage of the old shapes, becomes the length of a line: back to its default
-inline constexpr int kConfigVersion = 14;
+//   15: phones: fps_cap 60 -> the screen's highest rate where the GPU is a strong one (fpsCapByScreen)
+inline constexpr int kConfigVersion = 15;
 
 // Bytes of one bind slot: a name, or two joined by '+' ("leftshoulder+rightshoulder").
 inline constexpr int kBindSlotLength = 32;
@@ -68,6 +69,7 @@ struct Settings {
     int vsync;
     int refreshRate;
     int fpsCap;
+    int fpsCapByScreen;  // not in the file: fps_cap is the old default, a strong phone takes its screen's rate
     int weatherSimHz;
     int cutsceneLineGapMs;
     int msgVoiceTailMs;

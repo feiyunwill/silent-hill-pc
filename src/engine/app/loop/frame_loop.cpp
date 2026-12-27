@@ -324,6 +324,7 @@ void pace_demo_frame() {
                      !sh::timing::virtual_time::active() && !g_skipSwapInterval && !g_turboOn;
     s_free_rate = s_demo_between;
     s_usual_vblanks = 0;
+    frame_timing().rate = s_demo_between ? target : kVBlanksPerSecond / demo_frame_blanks();
     if (!s_demo_between) {
         s_demo_blanks = 0;
         frame_vblanks() =
@@ -348,6 +349,7 @@ void pace_frame() {
         frame_vblanks() = pacer().fixed_frame(host, g_turboOn != 0, !sh::timing::virtual_time::active());
         s_free_rate = false;
         s_usual_vblanks = 0;
+        frame_timing().rate = kVBlanksPerSecond;
         return;
     }
     const bool apply_cap = state_is(gs::GameState::InGame) || unlocked;
@@ -355,6 +357,7 @@ void pace_frame() {
     s_usual_vblanks = !apply_cap ? 0
                       : (target <= 0 || target >= kVBlanksPerSecond) ? 1
                       : (kVBlanksPerSecond + target - 1) / target;
+    frame_timing().rate = apply_cap ? target : kVBlanksPerSecond;
     frame_vblanks() = pacer().capped_frame(host, sh::screens::fade_status() != kFadeNone, apply_cap,
                                            frame_interval_vblanks(), fps);
 }

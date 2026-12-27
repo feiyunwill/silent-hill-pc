@@ -24,6 +24,14 @@ public:
             set_ = set;
             scale_ = std::min(kFirst, set);
         }
+        if (goal != goal_) {
+            // A menu or a scene at 60 between play at 120 has the time for a larger picture; play goes on with its own.
+            if (goal_ > 0.0f && goal > goal_) quick_ = scale_;
+            if (goal < goal_ && quick_ > 0.0f) scale_ = std::min(scale_, quick_);
+            goal_ = goal;
+            patience_ = kPatience;
+            restart();
+        }
         if (frame <= 0.0f || frame > kLoad) {  // something was loaded: what follows may be another place
             patience_ = kPatience;
             restart();
@@ -78,6 +86,7 @@ private:
     }
 
     float set_ = 0.0f, scale_ = 1.0f;
+    float goal_ = 0.0f, quick_ = 0.0f;  // the scale held before the goal became longer
     float time_ = 0.0f, gpu_ = 0.0f, calm_ = 0.0f, patience_ = kPatience, since_raise_ = kRegret;
     int frames_ = 0, timed_ = 0;
 };
