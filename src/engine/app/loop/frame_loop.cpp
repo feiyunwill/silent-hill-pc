@@ -344,7 +344,8 @@ void pace_frame() {
     const bool event_scene = state_is(gs::GameState::InGame) && sys_is(gs::SysState::EventCallback) &&
                              (target <= 0 || target > kVBlanksPerSecond) && !sh::timing::virtual_time::active();
     if (!sys_is(gs::SysState::Gameplay) && !unlocked && !event_scene) {
-        frame_vblanks() = pacer().fixed_frame(host, g_turboOn != 0);
+        // Replays keep the original's wait.
+        frame_vblanks() = pacer().fixed_frame(host, g_turboOn != 0, !sh::timing::virtual_time::active());
         s_free_rate = false;
         s_usual_vblanks = 0;
         return;

@@ -17,9 +17,12 @@ int FramePacer::demo_frame(PacerHost& host, int interval, int min_interval) {
     return vblanks;
 }
 
-int FramePacer::fixed_frame(PacerHost& host, bool fast_forward) {
+int FramePacer::fixed_frame(PacerHost& host, bool fast_forward, bool real_time) {
     const int vblanks = host.vblank_count() - last_count_;
-    last_count_ = host.vblank_count();
+    last_count_ += vblanks;
+    if (real_time && !fast_forward) {
+        return wait_for_blanks(host, vblanks, 1);
+    }
     host.wait_vblank();
     // The wait above can return at once when another wait in the frame already took this vertical
     // blank; wait on the loop's own count, which nothing else consumes. Never hang on a stalled one.
@@ -92,6 +95,10 @@ int FramePacer::capped_frame(PacerHost& host, bool fade_wait, bool apply_cap, in
         timer_start_ = 0;
     }
 
+    return wait_for_blanks(host, vblanks, min_vblanks);
+}
+
+int FramePacer::wait_for_blanks(PacerHost& host, int vblanks, int min_vblanks) {
     // Only blanks the counter shows are counted: after a frame longer than a blank the wait returns at once (the
     // blank it would wait for has passed), and counting that as a blank left the next frame a zero step. A stalled
     // counter is given up on, the wait then taken as one blank.

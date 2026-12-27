@@ -53,8 +53,10 @@ public:
     // `interval` is the recorded one, `min_interval` the game's own minimum.
     int demo_frame(PacerHost& host, int interval, int min_interval);
 
-    // One vertical blank. Under fast-forward the count runs on its own and nothing more is awaited.
-    int fixed_frame(PacerHost& host, bool fast_forward);
+    // One vertical blank. Under fast-forward the count runs on its own and nothing more is awaited. The original waits
+    // for the next blank after the frame's work, so a frame a little over one blank takes two; `real_time`: it takes
+    // the time it needs, and only a frame done within its blank waits for the end of it.
+    int fixed_frame(PacerHost& host, bool fast_forward, bool real_time = false);
 
     // `fade_wait`: a screen fade is running and gets one vertical blank first. `apply_cap`: the cap
     // replaces the game's own minimum of `game_min` vertical blanks.
@@ -65,6 +67,8 @@ public:
 
 private:
     void wait_on_timer(PacerHost& host, int fps);
+    // Waits until the frame has taken `min_vblanks`; returns what it took.
+    int wait_for_blanks(PacerHost& host, int vblanks, int min_vblanks);
 
     PacerSpec spec_;
     int last_count_ = 0;

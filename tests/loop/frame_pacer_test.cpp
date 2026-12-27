@@ -81,6 +81,28 @@ SH_TEST(loop_pacer_vblank_frames) {
     SH_CHECK(p.demo_frame(h, 3, 1) == 3);
 }
 
+SH_TEST(loop_pacer_fixed_frame_in_real_time) {
+    lp::FramePacer p = make();
+    FakeHost h;
+    // Done within its blank: waits for the end of it and counts it.
+    SH_CHECK(p.fixed_frame(h, false, true) == 1);
+    SH_CHECK(h.waits == 1);
+    // Frames a little over one blank: they take the blanks that passed, none waits for one more.
+    h.count += 1;
+    SH_CHECK(p.fixed_frame(h, false, true) == 1);
+    h.count += 2;
+    SH_CHECK(p.fixed_frame(h, false, true) == 2);
+    SH_CHECK(h.waits == 1);
+    // The original waits after such a frame all the same.
+    h.count += 1;
+    SH_CHECK(p.fixed_frame(h, false) == 1);
+    SH_CHECK(h.waits == 2);
+    // Fast-forward waits as before, and a stalled counter is given up on.
+    SH_CHECK(p.fixed_frame(h, true, true) == 1);
+    h.stalled = true;
+    SH_CHECK(p.fixed_frame(h, false, true) == 1);
+}
+
 SH_TEST(loop_pacer_fixed_backstop) {
     lp::FramePacer p = make();
     FakeHost h;
