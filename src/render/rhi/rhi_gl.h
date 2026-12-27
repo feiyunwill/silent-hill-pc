@@ -6,6 +6,7 @@
 #include "render/rhi/rhi.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 
@@ -18,6 +19,8 @@ struct GlDeviceDesc {
     std::function<void()> swapBuffers;
     // Size of the default framebuffer in pixels, for acquireSwapchainTexture.
     std::function<void(std::uint32_t* width, std::uint32_t* height)> drawableSize;
+    // Where the linked programs are kept between runs, where the driver gives them; empty: nowhere.
+    std::filesystem::path programCacheDir;
 };
 
 Result<std::unique_ptr<Device>> createGlDevice(const GlDeviceDesc& desc);

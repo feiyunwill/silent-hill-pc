@@ -36,7 +36,12 @@
 layout(constant_id = 21) const uint kCuts = 0u;
 #define SH_HAS(bit) ((kCuts & (bit)) == 0u)
 #else
+#ifdef SH_SCENE_CUTS
+// OpenGL has no specialization constants: the program's text names what it goes without (scene_renderer.cpp GlScene).
+#define SH_HAS(bit) ((uint(SH_SCENE_CUTS) & (bit)) == 0u)
+#else
 #define SH_HAS(bit) true
+#endif
 #endif
 #define SH_RT 1u          // ray-traced results
 #define SH_BEAMS 2u       // the other flashlights
@@ -774,7 +779,7 @@ vec3 MapLights(vec3 p, vec3 N) {
     // Before the loop: the filter's derivatives need every pixel of the quad to take it.
     int shadowed = int(u_lShadow.x + 0.5) - 1;
     vec3 held = vec3(1.0);
-    if (shadowed >= 0 && u_prog.w > 0.5) {
+    if (SH_HAS(SH_HELD) && shadowed >= 0 && u_prog.w > 0.5) {
         vec3 d = u_lPos[shadowed].xyz - p;
         float dist = length(d);
         if (dist < u_lPos[shadowed].w) held = FlashlightShadow(p, d / max(dist, 1e-4), dist);
@@ -787,7 +792,7 @@ vec3 MapLights(vec3 p, vec3 N) {
     uint mask = u_lTiles[tile >> 2][tile & 3] & (uint(u_mat2.y) | (uint(u_mat2.z) << 16));
     // Four lights at a time: their positions are loaded together, so the loads' latency is paid once per group. The
     // sum keeps the order of the lights.
-    for (int g = 0; g < count; g += 4) {
+    for (int g = 0; SH_HAS(SH_LIGHTS) && g < count; g += 4) {
         uint gm = (mask >> uint(g)) & 15u;
         if (gm == 0u) continue;
         vec4 a = u_lPos[g], b = u_lPos[g + 1], c = u_lPos[g + 2], e = u_lPos[g + 3];
@@ -796,7 +801,7 @@ vec3 MapLights(vec3 p, vec3 N) {
         if ((gm & 4u) != 0u) MapLight(g + 2, c, p, N, shadowed, held, sum);
         if ((gm & 8u) != 0u) MapLight(g + 3, e, p, N, shadowed, held, sum);
     }
-    if (u_lInfo.y > 0.5) {
+    if (SH_HAS(SH_SUN) && u_lInfo.y > 0.5) {
         vec3 l = -normalize(u_sunDir.xyz);
         float nl = dot(N, l);
         if (nl > 0.0) {
@@ -807,7 +812,7 @@ vec3 MapLights(vec3 p, vec3 N) {
             } else if (SunUnderRoof(p, l)) {
                 c = vec3(0.0);
             }
-            if (u_lInfo.w > 0.5) c *= FlakeShadowSun(p, l, u_sunColor.w);
+            if (SH_HAS(SH_FLAKES) && u_lInfo.w > 0.5) c *= FlakeShadowSun(p, l, u_sunColor.w);
             sum += c;
         }
     }
@@ -1409,7 +1414,7 @@ void main() {
         if (SH_HAS(SH_FLASHLIGHT) && (!SH_HAS(SH_WHOLE) || u_flMode.x > 0.5) && !isolated)
             PhoneBeam(albedo, beamLit, water, rgb);
 #else
-        if (u_flMode.x > 0.5 && !toBlack && !isolated) {
+        if (SH_HAS(SH_FLASHLIGHT) && u_flMode.x > 0.5 && !toBlack && !isolated) {
             if (v_viewpos.z > 0.0) {
                 vec3 p = v_viewpos;
                 bool classic = ClassicBeam();
@@ -1445,19 +1450,19 @@ void main() {
                 // The lamp's console light reaches past the beam's own range and takes the same shadow there.
                 bool lampLit = max(lampOwn.r, max(lampOwn.g, lampOwn.b)) > 0.002;
                 // The ray-traced shadow where it was traced for this surface; the shadow map elsewhere.
-                vec4 rts = u_rt.x > 0.5 ? RtAt(s_rtShadow) : vec4(0.0);
+                vec4 rts = SH_HAS(SH_RT) && u_rt.x > 0.5 ? RtAt(s_rtShadow) : vec4(0.0);
                 if (RtHere(rts))
                     shadow = rts.rgb;
                 // Most of the frame lies outside the beam: the filter is only paid where its result can show (the
                 // light left is under half an 8-bit step; the derivatives of the pixels on that border do not matter).
-                else if (u_prog.w > 0.5 && (reach > 0.001 || lampLit))
+                else if (SH_HAS(SH_SHADOW) && u_prog.w > 0.5 && (reach > 0.001 || lampLit))
                     shadow = FlashlightShadow(p, L, d);
-                if (u_lInfo.w > 0.5 && u_sunMap.w > 0.5 && reach > 0.001)
+                if (SH_HAS(SH_FLAKES) && u_lInfo.w > 0.5 && u_sunMap.w > 0.5 && reach > 0.001)
                     shadow *= FlakeShadow(p, L, d, kLightRadius / max(d, 1.0));
                 // The loop below never runs in this branch (no other beam); it stays because without it the compiler
                 // arranges the one beam's arithmetic otherwise and the picture changes in the last bit.
                 vec3 beam = u_flColor.rgb * reach * shadow;
-                if (others > 0) {
+                if (SH_HAS(SH_BEAMS) && others > 0) {
                     float beams = 0.0;
                     for (int i = 0; i < others; ++i) {
                         vec3 bl;
@@ -1538,7 +1543,7 @@ void main() {
                     shadow = rts.rgb;
                 // Most of the frame lies outside the beam: the filter is only paid where its result can show (the
                 // light left is under half an 8-bit step; the derivatives of the pixels on that border do not matter).
-                else if (u_prog.w > 0.5 && (reach > 0.001 || lampLit))
+                else if (SH_HAS(SH_SHADOW) && u_prog.w > 0.5 && (reach > 0.001 || lampLit))
                     shadow = FlashlightShadow(p, L, d);
 #endif
                 if (SH_HAS(SH_FLAKES) && u_lInfo.w > 0.5 && u_sunMap.w > 0.5 && reach > 0.001)
@@ -1616,7 +1621,8 @@ void main() {
         if (beamLit) rgb += albedo * ml * (1.0 - clamp(v_color.a, 0.0, 1.0));
     }
 #else
-    if ((u_lInfo.x > 0.5 || u_lInfo.y > 0.5) && !isolated && !toBlack && v_viewpos.z > 0.0) {
+    if (((SH_HAS(SH_LIGHTS) && u_lInfo.x > 0.5) || (SH_HAS(SH_SUN) && u_lInfo.y > 0.5)) && !isolated && !toBlack &&
+        v_viewpos.z > 0.0) {
         vec3 N = SurfaceNormal(v_viewpos);
         rgb += albedo * MapLights(v_viewpos, N) * (1.0 - clamp(v_color.a, 0.0, 1.0));
     }

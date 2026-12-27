@@ -678,7 +678,24 @@ void SplitRenderer::draw_prims(rhi::CommandList& cmd, const Split& split, const 
     }
 }
 
+namespace {
+scene::SceneUse scene_use() {
+    const render::Flashlight& light = render::flashlight();
+    const render::GraphicsSettings& g = render::graphics();
+    scene::SceneUse use;
+    use.shadows = light.shadows != 0 && light.per_pixel != 0 && g.flashlight_shadows != 0;
+    use.map_lights = g.extra_lights != 0;
+    return use;
+}
+}  // namespace
+
+bool SplitRenderer::build_scene_ahead() {
+    scene::SceneRenderer* sr = scene_renderer();
+    return sr == nullptr || sr->build_ahead();
+}
+
 scene::SceneRenderer* SplitRenderer::scene_renderer() {
+    if (scene_) scene_->expect(scene_use());
     if (scene_ || scene_failed_) return scene_.get();
     auto r = scene::SceneRenderer::create(owner_.device(), rhi::TextureFormat::RGBA8);
     if (!r) {
@@ -687,6 +704,7 @@ scene::SceneRenderer* SplitRenderer::scene_renderer() {
         return nullptr;
     }
     scene_ = std::move(r.value());
+    scene_->expect(scene_use());
     SH_LOG("[SCENE] the 3D scene is drawn by the engine (%s)", owner_.device().caps().driver.c_str());
     return scene_.get();
 }

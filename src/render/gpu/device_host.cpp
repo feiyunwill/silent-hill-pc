@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 
 namespace sh::gpu {
 
@@ -248,6 +249,7 @@ bool DeviceHost::init_gl() {
         *w = static_cast<std::uint32_t>(pw > 0 ? pw : 0);
         *h = static_cast<std::uint32_t>(ph > 0 ? ph : 0);
     };
+    desc.programCacheDir = std::filesystem::path(params_.pipeline_cache_dir);
     auto device = rhi::createGlDevice(desc);
     if (!device) {
         SH_ERR("[GPU] the OpenGL device could not be created: %s", device.error().c_str());

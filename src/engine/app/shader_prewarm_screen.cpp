@@ -10,12 +10,14 @@
 #include "render/gpu/device_host.h"
 #include "render/gpu/frame_driver.h"
 #include "render/gpu/renderer.h"
+#include "render/gpu/split_renderer.h"
 #include "render/gpu/targets.h"
 #include "render/overlay/overlay.h"
 
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <string>
 
@@ -106,12 +108,36 @@ void draw_frame(gpu::Renderer& r, kit::TextRaster& raster, Line& line, const kit
     r.present_picture();
 }
 
+// OpenGL has one large program to build and no word from the driver of how far it is, so the bar slows down towards
+// its end. From the disk cache the program is there at once, without a picture; a driver that builds in the
+// foreground holds the first one.
+void prepare_gl_scene(gpu::Renderer& r) {
+    const Uint64 start = SDL_GetTicks();
+    if (r.device().caps().backgroundPipelines && r.splits().build_scene_ahead()) return;
+    kit::TextRaster raster(std::filesystem::path(ShGameData_Path()) / "font");
+    const sh::i18n::Language& language = sh::i18n::language();
+    const kit::TextFace face = kit::face_for(language.fonts, language.direction == sh::i18n::Direction::Rtl);
+    Line line;
+    constexpr float kHalfwayMs = 4000.f;
+    do {
+        sh::platform::pump_events();
+        const float ms = static_cast<float>(SDL_GetTicks() - start);
+        draw_frame(r, raster, line, face, 0.99f * (1.f - std::exp2(-ms / kHalfwayMs)));
+        SDL_Delay(16);
+    } while (!r.splits().build_scene_ahead());
+    SH_LOG_INFO(RENDER, "preparing shaders: done in %llu ms", static_cast<unsigned long long>(SDL_GetTicks() - start));
+}
+
 }  // namespace
 
 void prepare_shaders() {
     gpu::Renderer* r = gpu::renderer();
     if (r == nullptr) return;
     rhi::Device& device = r->device();
+    if (device.backend() == rhi::Backend::Gl33) {
+        prepare_gl_scene(*r);
+        return;
+    }
     rhi::PipelineWarmup w = device.pipelineWarmup();
     if (!w.fresh || w.done >= w.total) return;
     SH_LOG_INFO(RENDER, "preparing shaders: %u pipelines to build (the pipeline cache was rebuilt)", w.total);

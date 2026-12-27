@@ -1,11 +1,15 @@
 #include "render/rhi/rhi_gl.h"
 
+#include "render/rhi/pipeline_store.h"
 #include "render/rhi/rhi_pool.h"
 #include "render/rhi/shader_overrides.h"
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <string>
 #include <utility>
@@ -67,6 +71,8 @@ constexpr GLenum GL_CW = 0x0900, GL_CCW = 0x0901;
 constexpr GLenum GL_VENDOR = 0x1F00, GL_RENDERER = 0x1F01, GL_VERSION = 0x1F02;
 constexpr GLenum GL_NO_ERROR = 0;
 constexpr GLenum GL_EXTENSIONS = 0x1F03, GL_NUM_EXTENSIONS = 0x821D;
+constexpr GLenum GL_PROGRAM_BINARY_RETRIEVABLE_HINT = 0x8257, GL_PROGRAM_BINARY_LENGTH = 0x8741,
+                 GL_NUM_PROGRAM_BINARY_FORMATS = 0x87FE, GL_COMPLETION_STATUS = 0x91B1;
 constexpr GLenum GL_TIME_ELAPSED = 0x88BF, GL_QUERY_RESULT = 0x8866, GL_QUERY_RESULT_AVAILABLE = 0x8867;
 constexpr GLenum GL_GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX = 0x9048,
                  GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX = 0x9049, GL_TEXTURE_FREE_MEMORY_ATI = 0x87FC;
@@ -172,12 +178,21 @@ struct Gl {
     if (!name) return Result<void>::fail("gl: missing entry point gl" #name);
         SH_GL_FUNCS(SH_GL_LOAD)
 #undef SH_GL_LOAD
+        // Optional, used where the extension list has them (GlDevice::init).
+        GetProgramBinary =
+            reinterpret_cast<void(SH_GLAPI*)(GLuint, GLsizei, GLsizei*, GLenum*, void*)>(getProc("glGetProgramBinary"));
+        ProgramBinary =
+            reinterpret_cast<void(SH_GLAPI*)(GLuint, GLenum, const void*, GLsizei)>(getProc("glProgramBinary"));
+        ProgramParameteri = reinterpret_cast<void(SH_GLAPI*)(GLuint, GLenum, GLint)>(getProc("glProgramParameteri"));
         // Optional: GLES (ANGLE) has no polygon mode, and only the editor's wireframe view asks for it.
         PolygonMode = reinterpret_cast<void(SH_GLAPI*)(GLenum, GLenum)>(getProc("glPolygonMode"));
         return Result<void>::ok();
     }
 
     void(SH_GLAPI* PolygonMode)(GLenum, GLenum) = nullptr;
+    void(SH_GLAPI* GetProgramBinary)(GLuint, GLsizei, GLsizei*, GLenum*, void*) = nullptr;
+    void(SH_GLAPI* ProgramBinary)(GLuint, GLenum, const void*, GLsizei) = nullptr;
+    void(SH_GLAPI* ProgramParameteri)(GLuint, GLenum, GLint) = nullptr;
 };
 
 // Vertex and fragment slots share GL's binding namespaces; fragment slots start here.
@@ -278,7 +293,8 @@ struct GlSampler {
     GLuint id = 0;
 };
 struct GlShader {
-    GLuint id = 0;
+    GLuint id = 0;  // 0 until a program needs it compiled (a program from the disk cache never does)
+    std::string source;
     ShaderStage stage = ShaderStage::Vertex;
     std::vector<std::string> samplers;
     std::vector<std::string> blocks;
@@ -286,8 +302,18 @@ struct GlShader {
     std::string builtin;
     std::string name;
 };
+// A linked program, shared by every pipeline of the same shader texts: blending, culling and depth are no part of a
+// GL program, and a driver may take seconds to build a large one.
+struct GlProgram {
+    GLuint id = 0;
+    int pipelines = 0;
+    bool finished = false;  // its link status is known and its bindings are set
+    bool from_disk = false;
+    std::chrono::steady_clock::time_point started;
+};
 struct GlPipeline {
     GLuint program = 0;
+    std::uint64_t program_key = 0;
     PipelineDesc desc;  // vertexLayout.attributes points into `attributes`
     std::vector<VertexAttribute> attributes;
 };
@@ -385,6 +411,7 @@ public:
         else if (primitive == PrimitiveType::TriangleStrip && count > 2) triangles_ += count - 2;
     }
     ProfileStats takeProfileStats() override;
+    bool pipelineReady(const PipelineDesc& desc) override;
 
 private:
     friend class GlRenderPass;
@@ -393,6 +420,16 @@ private:
     GLuint framebufferFor(TextureH color, TextureH depth, Result<void>& status);
     // GLSL 450 as GL 3.3 takes it; 0 and the log on a compile error.
     GLuint compileShader(ShaderStage stage, std::string_view glsl, std::string& log);
+    // Its id compiled from its source when it is not yet; false with the log on an error.
+    bool compiled(GlShader& s, std::string& log);
+    static std::uint64_t programKey(const GlShader& vs, const GlShader& fs);
+    // The program of the two shaders: there already, read from the disk cache, or its link begun.
+    Result<GlProgram*> startProgram(GlShader& vs, GlShader& fs);
+    void bindProgramSlots(const GlProgram& program, const GlShader& vs, const GlShader& fs);
+    std::filesystem::path programFile(std::uint64_t key) const;
+    bool loadProgram(GlProgram& program, std::uint64_t key);
+    void storeProgram(const GlProgram& program, std::uint64_t key);
+    void openProgramCache();
     void applyPipeline(const GlPipeline& p);
     void applyStencilFunc();
 
@@ -404,6 +441,9 @@ private:
     detail::Pool<SamplerH, GlSampler> samplers_;
     detail::Pool<ShaderH, GlShader> shaders_;
     detail::Pool<PipelineH, GlPipeline> pipelines_;
+    std::map<std::uint64_t, GlProgram> programs_;
+    bool programBinaries_ = false;  // the driver gives and takes linked programs, and there is a folder for them
+    pipeline_store::Identity programIdentity_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, GLuint> framebuffers_;  // (color, depth) handles
     GLuint vao_ = 0;
     GLuint readFbo_ = 0;
@@ -448,8 +488,10 @@ private:
 };
 
 GlDevice::~GlDevice() {
-    pipelines_.forEach([&](GlPipeline& p) { gl_.DeleteProgram(p.program); });
-    shaders_.forEach([&](GlShader& s) { gl_.DeleteShader(s.id); });
+    for (auto& [key, p] : programs_) gl_.DeleteProgram(p.id);
+    shaders_.forEach([&](GlShader& s) {
+        if (s.id) gl_.DeleteShader(s.id);
+    });
     samplers_.forEach([&](GlSampler& s) { gl_.DeleteSamplers(1, &s.id); });
     buffers_.forEach([&](GlBuffer& b) { gl_.DeleteBuffers(1, &b.id); });
     textures_.forEach([&](GlTexture& t) {
@@ -556,6 +598,7 @@ Result<void> GlDevice::init() {
     def.desc.usage = kUsageColorTarget;
     swapchain_ = textures_.add(def);
     if (gl_.GetError() != GL_NO_ERROR) return Result<void>::fail("gl: error during device init");
+    openProgramCache();
     return Result<void>::ok();
 }
 
@@ -683,78 +726,223 @@ Result<ShaderH> GlDevice::createShader(const ShaderDesc& desc) {
         s.id = compileShader(desc.stage, *mod, log);
         if (s.id != 0) {
             s.builtin = desc.glsl;
+            s.source = *mod;
             shader_log(0, "shader " + std::string(desc.name) + ": the mod's shaders/" + shader_file_name(desc.name));
         } else {
             shader_log(1, "shaders/" + shader_file_name(desc.name) + " does not compile, the built-in shader is used: " +
                               log);
         }
     }
-    if (s.id == 0) {
-        s.id = compileShader(desc.stage, desc.glsl, log);
-    }
-    if (s.id == 0) {
-        return Result<ShaderH>::fail("gl: compile " + std::string(desc.name) + ": " + log);
-    }
+    // The game's own shader is compiled when a program is built from it.
+    if (s.id == 0) s.source = desc.glsl;
     for (std::string_view n : desc.samplerNames) s.samplers.emplace_back(n);
     for (std::string_view n : desc.uniformBlockNames) s.blocks.emplace_back(n);
     return Result<ShaderH>::ok(shaders_.add(std::move(s)));
+}
+
+bool GlDevice::compiled(GlShader& s, std::string& log) {
+    if (s.id == 0) s.id = compileShader(s.stage, s.source, log);
+    return s.id != 0;
+}
+
+std::uint64_t GlDevice::programKey(const GlShader& vs, const GlShader& fs) {
+    std::string all;
+    all.reserve(vs.source.size() + fs.source.size() + 256);
+    for (const GlShader* s : {&vs, &fs}) {
+        all += s->source;
+        all += '\0';
+        for (const auto* names : {&s->blocks, &s->samplers}) {
+            for (const std::string& n : *names) all += n + '\n';
+            all += '\0';
+        }
+    }
+    return pipeline_store::hash64(std::span(reinterpret_cast<const std::uint8_t*>(all.data()), all.size()));
+}
+
+std::filesystem::path GlDevice::programFile(std::uint64_t key) const {
+    char name[32];
+    std::snprintf(name, sizeof name, "gl-%016llx.bin", static_cast<unsigned long long>(key));
+    return desc_.programCacheDir / name;
+}
+
+bool GlDevice::loadProgram(GlProgram& program, std::uint64_t key) {
+    if (!programBinaries_) return false;
+    const auto file = pipeline_store::read_file(programFile(key), pipeline_store::kMaxCacheBytes);
+    if (!file) return false;
+    const auto data = pipeline_store::unpack_cache(*file, programIdentity_);
+    std::uint32_t format = 0;
+    if (!data || data->size() <= sizeof format) return false;
+    std::memcpy(&format, data->data(), sizeof format);
+    gl_.ProgramBinary(program.id, format, data->data() + sizeof format,
+                      static_cast<GLsizei>(data->size() - sizeof format));
+    GLint ok = 0;
+    gl_.GetProgramiv(program.id, GL_LINK_STATUS, &ok);
+    // A driver may refuse its own data (an update that kept its version text); the error it leaves is not ours.
+    for (int i = 0; i < 8 && gl_.GetError() != GL_NO_ERROR; ++i) {
+    }
+    return ok != 0;
+}
+
+void GlDevice::storeProgram(const GlProgram& program, std::uint64_t key) {
+    if (!programBinaries_) return;
+    GLint size = 0;
+    gl_.GetProgramiv(program.id, GL_PROGRAM_BINARY_LENGTH, &size);
+    if (size <= 0 || static_cast<std::size_t>(size) > pipeline_store::kMaxCacheBytes / 2) return;
+    std::vector<std::uint8_t> data(sizeof(std::uint32_t) + static_cast<std::size_t>(size));
+    GLenum format = 0;
+    GLsizei written = 0;
+    gl_.GetProgramBinary(program.id, size, &written, &format, data.data() + sizeof(std::uint32_t));
+    if (gl_.GetError() != GL_NO_ERROR || written <= 0) return;
+    const std::uint32_t stored = format;
+    std::memcpy(data.data(), &stored, sizeof stored);
+    data.resize(sizeof stored + static_cast<std::size_t>(written));
+    pipeline_store::write_file_atomic(programFile(key), pipeline_store::pack_cache(programIdentity_, data));
+}
+
+// The folder of the linked programs. A changed shader leaves its old file behind, so only the newest are kept.
+void GlDevice::openProgramCache() {
+    GLint formats = 0, count = 0;
+    bool listed = false;
+    gl_.GetIntegerv(GL_NUM_EXTENSIONS, &count);
+    for (GLint i = 0; i < count; ++i) {
+        const char* name = reinterpret_cast<const char*>(gl_.GetStringi(GL_EXTENSIONS, static_cast<GLuint>(i)));
+        if (!name) continue;
+        if (std::strcmp(name, "GL_ARB_get_program_binary") == 0) listed = true;
+        if (std::strcmp(name, "GL_KHR_parallel_shader_compile") == 0 ||
+            std::strcmp(name, "GL_ARB_parallel_shader_compile") == 0)
+            caps_.backgroundPipelines = true;
+    }
+    if (desc_.programCacheDir.empty() || !listed || !gl_.GetProgramBinary || !gl_.ProgramBinary ||
+        !gl_.ProgramParameteri)
+        return;
+    gl_.GetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &formats);
+    if (formats <= 0) return;
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::create_directories(desc_.programCacheDir, ec);
+    if (!fs::is_directory(desc_.programCacheDir, ec)) return;
+    std::vector<std::pair<fs::file_time_type, fs::path>> files;
+    for (fs::directory_iterator it(desc_.programCacheDir, ec), end; !ec && it != end; it.increment(ec)) {
+        const fs::path& file = it->path();
+        if (file.extension() == ".bin" && file.filename().string().rfind("gl-", 0) == 0) {
+            std::error_code when;
+            files.emplace_back(fs::last_write_time(file, when), file);
+        }
+    }
+    constexpr std::size_t kKeptPrograms = 64;
+    if (files.size() > kKeptPrograms) {
+        std::sort(files.begin(), files.end());
+        for (std::size_t i = 0; i + kKeptPrograms < files.size(); ++i) fs::remove(files[i].second, ec);
+    }
+    programIdentity_.game_version = caps_.driver + " / " + caps_.adapter;
+    programBinaries_ = true;
+}
+
+Result<GlProgram*> GlDevice::startProgram(GlShader& vs, GlShader& fs) {
+    using R = Result<GlProgram*>;
+    const std::uint64_t key = programKey(vs, fs);
+    if (auto it = programs_.find(key); it != programs_.end()) return R::ok(&it->second);
+    GlProgram p;
+    p.started = std::chrono::steady_clock::now();
+    p.id = gl_.CreateProgram();
+    p.from_disk = loadProgram(p, key);
+    if (!p.from_disk) {
+        std::string log;
+        for (GlShader* s : {&vs, &fs}) {
+            if (compiled(*s, log)) continue;
+            gl_.DeleteProgram(p.id);
+            return R::fail("gl: compile " + s->name + ": " + log);
+        }
+        if (programBinaries_) gl_.ProgramParameteri(p.id, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, 1);
+        gl_.AttachShader(p.id, vs.id);
+        gl_.AttachShader(p.id, fs.id);
+        gl_.LinkProgram(p.id);
+    }
+    return R::ok(&programs_.emplace(key, p).first->second);
+}
+
+void GlDevice::bindProgramSlots(const GlProgram& program, const GlShader& vs, const GlShader& fs) {
+    gl_.UseProgram(program.id);
+    applied_.program = program.id;
+    for (const GlShader* s : {&vs, &fs}) {
+        const GLuint base = s->stage == ShaderStage::Fragment ? kFragmentSlotBase : 0;
+        for (std::size_t i = 0; i < s->blocks.size(); ++i) {
+            const GLuint index = gl_.GetUniformBlockIndex(program.id, s->blocks[i].c_str());
+            if (index != GL_INVALID_INDEX) gl_.UniformBlockBinding(program.id, index, base + static_cast<GLuint>(i));
+        }
+        for (std::size_t i = 0; i < s->samplers.size(); ++i) {
+            const GLint loc = gl_.GetUniformLocation(program.id, s->samplers[i].c_str());
+            if (loc >= 0) gl_.Uniform1i(loc, static_cast<GLint>(base + i));
+        }
+    }
+}
+
+bool GlDevice::pipelineReady(const PipelineDesc& desc) {
+    GlShader* vs = shaders_.get(desc.vertexShader);
+    GlShader* fs = shaders_.get(desc.fragmentShader);
+    if (!vs || !fs) return true;  // createPipeline has the error
+    auto p = startProgram(*vs, *fs);
+    if (!p || p.value()->finished || p.value()->from_disk || !caps_.backgroundPipelines) return true;
+    GLint done = 0;
+    gl_.GetProgramiv(p.value()->id, GL_COMPLETION_STATUS, &done);
+    return done != 0;
 }
 
 Result<PipelineH> GlDevice::createPipeline(const PipelineDesc& desc) {
     GlShader* vs = shaders_.get(desc.vertexShader);
     GlShader* fs = shaders_.get(desc.fragmentShader);
     if (!vs || !fs) return Result<PipelineH>::fail("gl: pipeline with a released shader");
-    GlPipeline p;
-    GLint ok = 0;
-    const auto link = [&] {
-        p.program = gl_.CreateProgram();
-        gl_.AttachShader(p.program, vs->id);
-        gl_.AttachShader(p.program, fs->id);
-        gl_.LinkProgram(p.program);
-        gl_.GetProgramiv(p.program, GL_LINK_STATUS, &ok);
-    };
-    link();
+    auto program = startProgram(*vs, *fs);
+    if (!program) return Result<PipelineH>::fail(program.error());
+    std::uint64_t key = programKey(*vs, *fs);
+    GLint ok = 1;
+    if (!program.value()->finished) gl_.GetProgramiv(program.value()->id, GL_LINK_STATUS, &ok);
     if (!ok && (!vs->builtin.empty() || !fs->builtin.empty())) {
         // A mod's shader that compiles but does not fit its partner (in/out, uniforms): both go back to the built-in.
-        gl_.DeleteProgram(p.program);
+        gl_.DeleteProgram(program.value()->id);
+        programs_.erase(key);
         for (GlShader* s : {vs, fs}) {
             if (s->builtin.empty()) {
                 continue;
             }
-            std::string log;
-            const GLuint id = compileShader(s->stage, s->builtin, log);
-            if (id == 0) {
-                return Result<PipelineH>::fail("gl: compile " + s->name + ": " + log);
-            }
             shader_log(1, "shaders/" + shader_file_name(s->name) + " does not link in " + std::string(desc.name) +
                               ", the built-in shader is used");
-            gl_.DeleteShader(s->id);
-            s->id = id;
+            if (s->id) gl_.DeleteShader(s->id);
+            s->id = 0;
+            s->source = std::move(s->builtin);
             s->builtin.clear();
         }
-        link();
+        program = startProgram(*vs, *fs);
+        if (!program) return Result<PipelineH>::fail(program.error());
+        key = programKey(*vs, *fs);
+        gl_.GetProgramiv(program.value()->id, GL_LINK_STATUS, &ok);
     }
+    GlProgram& built = *program.value();
     if (!ok) {
         GLint len = 0;
-        gl_.GetProgramiv(p.program, GL_INFO_LOG_LENGTH, &len);
+        gl_.GetProgramiv(built.id, GL_INFO_LOG_LENGTH, &len);
         std::string log(static_cast<std::size_t>(std::max(len, 1)), '\0');
-        gl_.GetProgramInfoLog(p.program, len, nullptr, log.data());
-        gl_.DeleteProgram(p.program);
+        gl_.GetProgramInfoLog(built.id, len, nullptr, log.data());
+        gl_.DeleteProgram(built.id);
+        programs_.erase(key);
         return Result<PipelineH>::fail("gl: link " + std::string(desc.name) + ": " + log);
     }
-    gl_.UseProgram(p.program);
-    applied_.program = p.program;
-    for (const GlShader* s : {static_cast<const GlShader*>(vs), static_cast<const GlShader*>(fs)}) {
-        const GLuint base = s->stage == ShaderStage::Fragment ? kFragmentSlotBase : 0;
-        for (std::size_t i = 0; i < s->blocks.size(); ++i) {
-            const GLuint index = gl_.GetUniformBlockIndex(p.program, s->blocks[i].c_str());
-            if (index != GL_INVALID_INDEX) gl_.UniformBlockBinding(p.program, index, base + static_cast<GLuint>(i));
-        }
-        for (std::size_t i = 0; i < s->samplers.size(); ++i) {
-            const GLint loc = gl_.GetUniformLocation(p.program, s->samplers[i].c_str());
-            if (loc >= 0) gl_.Uniform1i(loc, static_cast<GLint>(base + i));
-        }
+    if (!built.finished) {
+        built.finished = true;
+        bindProgramSlots(built, *vs, *fs);
+        const auto ms =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - built.started)
+                .count();
+        // What builds in no time is not worth a file.
+        constexpr long long kStoreFromMs = 30;
+        if (!built.from_disk && ms >= kStoreFromMs) storeProgram(built, key);
+        shader_log(0, "[GPU] GL program " + std::string(desc.name) + " (" + vs->name + ", " + fs->name + "): " +
+                          (built.from_disk ? "from the disk cache in " : "built in ") + std::to_string(ms) + " ms");
     }
+    ++built.pipelines;
+    GlPipeline p;
+    p.program = built.id;
+    p.program_key = key;
     p.desc = desc;
     p.desc.name = {};
     p.attributes.assign(desc.vertexLayout.attributes.begin(), desc.vertexLayout.attributes.end());
@@ -795,7 +983,7 @@ void GlDevice::destroy(SamplerH handle) {
 
 void GlDevice::destroy(ShaderH handle) {
     // Linked programs keep their own copy of the code, so pipelines stay valid.
-    if (auto s = shaders_.remove(handle)) gl_.DeleteShader(s->id);
+    if (auto s = shaders_.remove(handle); s && s->id) gl_.DeleteShader(s->id);
 }
 
 void GlDevice::destroy(PipelineH handle) {
@@ -803,8 +991,11 @@ void GlDevice::destroy(PipelineH handle) {
     if (!p) return;
     if (pipeline_ == p) pipeline_ = nullptr;
     if (vertexLayoutOf_ == p) vertexLayoutOf_ = nullptr, vertexDirty_ = true;
-    if (applied_.program == p->program) applied_.program = 0;
-    gl_.DeleteProgram(p->program);
+    if (auto it = programs_.find(p->program_key); it != programs_.end() && --it->second.pipelines <= 0) {
+        if (applied_.program == p->program) applied_.program = 0;
+        gl_.DeleteProgram(p->program);
+        programs_.erase(it);
+    }
     pipelines_.remove(handle);
 }
 

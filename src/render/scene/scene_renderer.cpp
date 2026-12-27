@@ -201,6 +201,8 @@ constexpr int kNoCull = 0;
 constexpr int kCullBack = 1;
 constexpr int kOverlay = 2;
 constexpr int kCullFront = 3;
+bool device_is_gl(const Device& device) { return device.backend() == Backend::Gl33; }
+
 constexpr int kPipelineKinds = 4;
 constexpr int kLateSeams = kPipelineKinds;  // Impl::pick: the seam lines drawn after the surfaces
 
@@ -435,11 +437,32 @@ struct SceneRenderer::Impl {
     std::array<float, 4> light_tiles_proj{};
     std::array<std::array<float, 4>, kSceneLights> light_tiles_pos{};
     float light_tiles_count = -1.0f;
-    // [kind][Blend]
-    PipelineH pipelines[kPipelineKinds][kBlendCount];
-    // The same, drawn as edges (ViewerOverrides::wireframe).
-    PipelineH wire_pipelines[kPipelineKinds][kBlendCount];
-    PipelineH water_floor[kPipelineKinds];  // the water's max(dst, src) before its subtraction
+    // The colour pipelines of one fragment shader. OpenGL has several shaders and so several of these (GlScene), the
+    // others one.
+    struct ColourPipelines {
+        // [kind][Blend]
+        PipelineH pipelines[kPipelineKinds][kBlendCount];
+        // The same, drawn as edges (ViewerOverrides::wireframe): the map editor's, made when it first draws them.
+        PipelineH wire_pipelines[kPipelineKinds][kBlendCount];
+        PipelineH water_floor[kPipelineKinds];  // the water's max(dst, src) before its subtraction
+        PipelineH seam;                         // opaque line list: CellMesh::seams
+        PipelineH depth_reset;                  // PrelitMesh::depth_reset: depth always written, no colour
+        // The descriptions of the pipelines, also for their upscaled twins (model_upscale.h).
+        PipelineDesc descs[kPipelineKinds][kBlendCount];
+    };
+    ColourPipelines colour;  // what draws now
+    // OpenGL's programs of the scene. One text with every light in it kept Intel's compiler busy for half an hour and
+    // the window black, so each program goes without what its frames cannot use (scene.frag SH_SCENE_CUTS): coarse
+    // parts that settings and places turn on, not the draws', or play would stop for a build again and again.
+    struct GlScene {
+        ShaderH fs;
+        ColourPipelines pipelines;
+        bool ready = false, failed = false;
+    };
+    std::map<std::uint32_t, GlScene> gl_scenes;  // by SceneCuts
+    std::string gl_text;                         // scene.frag with its own depth, to put the cuts into
+    std::uint32_t gl_active = 0;                 // the cuts of `colour`
+    SceneUse gl_use;
     // pipelines without the code a frame leaves unused (SceneCuts), by cuts, kind and blend; phones only. They are
     // built in the background when a frame first asks for them, and the whole one draws until they are there.
     struct CutPipeline {
@@ -450,13 +473,24 @@ struct SceneRenderer::Impl {
     std::unordered_map<std::uint32_t, CutPipeline> cut_pipelines;
     std::uint64_t tint_frame = 0;  // the last frame that drew a translucent caster into a shadow map
     PipelineH pick(int kind, int blend, bool wire, std::uint32_t cuts = 0) {
-        if (wire && kind != kLateSeams && wire_pipelines[kind][blend]) return wire_pipelines[kind][blend];
-        const PipelineH whole = kind == kLateSeams ? seam_late : pipelines[kind][blend];
+        // A backend without line fill draws the filled one, and so do phones: each of these builds takes them seconds.
+        if (wire && kind != kLateSeams && !fs_quad) {
+            PipelineH& edges = colour.wire_pipelines[kind][blend];
+            if (!edges) {
+                PipelineDesc desc = colour.descs[kind][blend];
+                desc.wireframe = true;
+                desc.name = "scene wireframe";
+                auto made = device.createPipeline(desc);
+                edges = made ? made.value() : colour.pipelines[kind][blend];
+            }
+            return edges;
+        }
+        const PipelineH whole = kind == kLateSeams ? seam_late : colour.pipelines[kind][blend];
         if (!fs_quad || cuts == 0) return whole;
         CutPipeline& c = cut_pipelines[(cuts << 8) | static_cast<std::uint32_t>(kind * kBlendCount + blend)];
         if (!c.pipe && !c.failed && frame_no >= c.ask_at) {
             c.ask_at = frame_no + kAskAgainFrames;
-            PipelineDesc desc = kind == kLateSeams ? seam_late_desc : descs[kind][blend];
+            PipelineDesc desc = kind == kLateSeams ? seam_late_desc : colour.descs[kind][blend];
             desc.cuts = cuts;
             desc.name = "scene cut";
             if (device.pipelineReady(desc)) {
@@ -468,8 +502,6 @@ struct SceneRenderer::Impl {
         }
         return c.pipe ? c.pipe : whole;
     }
-    // The descriptions of the pipelines above, for their upscaled twins (model_upscale.h).
-    PipelineDesc descs[kPipelineKinds][kBlendCount];
     PipelineDesc caster_desc, caster_tint_desc, seam_late_desc;
     std::unique_ptr<ModelUpscaler> upscale;
     BufferH prelit_patch_normals;
@@ -481,9 +513,7 @@ struct SceneRenderer::Impl {
     PipelineH caster;  // depth only, both faces: the flashlight shadow map
     // The shadow map's colour layer: rgb multiplied by what the surface lets through, alpha the nearest distance.
     PipelineH caster_tint;
-    PipelineH seam;    // opaque line list: CellMesh::seams
-    PipelineH seam_late;  // the same with the rasterised depth, drawn after the opaque surfaces (quad shading)
-    PipelineH depth_reset;  // PrelitMesh::depth_reset: depth always written, no colour
+    PipelineH seam_late;  // the seams with the rasterised depth, drawn after the opaque surfaces (quad shading)
     SamplerH linear, nearest;
     SamplerH linear_clamp, nearest_clamp;  // the water's mirrored picture
     SamplerH compare;                      // the flashlight shadow map, compared by the sampler; phones only
@@ -575,6 +605,26 @@ struct SceneRenderer::Impl {
         auto it = models.find(mesh);
         return it != models.end() && it->second.ok ? &it->second : nullptr;
     }
+
+    void release(ColourPipelines& c) {
+        for (int kind = 0; kind < kPipelineKinds; ++kind) {
+            for (int blend = 0; blend < kBlendCount; ++blend) {
+                const PipelineH filled = c.pipelines[kind][blend], edges = c.wire_pipelines[kind][blend];
+                if (edges && edges.raw != filled.raw) device.destroy(edges);
+                if (filled) device.destroy(filled);
+            }
+            if (c.water_floor[kind]) device.destroy(c.water_floor[kind]);
+        }
+        if (c.seam) device.destroy(c.seam);
+        if (c.depth_reset) device.destroy(c.depth_reset);
+    }
+    Result<void> make_colour(ShaderH shader, ColourPipelines* out);
+
+    // The program `cuts` asks for made current; false while a driver that builds in the background still does and
+    // another one can draw meanwhile (`wait`: never false, the build is waited for).
+    bool use_gl_scene(std::uint32_t cuts, bool wait);
+    // What the settings alone say a frame may need (gl_use), and what the frame's own numbers add.
+    std::uint32_t gl_cuts(const LightBlock& lights, bool own_beam, bool shadows) const;
 
     void release(GpuCell& c) {
         for (BufferH b : {c.vertices, c.indices, c.patch_normals, c.up_vertices, c.up_indices})
@@ -703,21 +753,17 @@ struct SceneRenderer::Impl {
         if (prelit_vertices) device.destroy(prelit_vertices);
         if (prelit_indices) device.destroy(prelit_indices);
         if (white) device.destroy(white);
-        for (auto& row : pipelines)
-            for (PipelineH p : row)
-                if (p) device.destroy(p);
-        for (auto& row : wire_pipelines)
-            for (PipelineH p : row)
-                if (p) device.destroy(p);
+        // On OpenGL `colour` is a copy of one of gl_scenes.
+        if (gl_scenes.empty()) release(colour);
+        for (auto& [cuts, g] : gl_scenes) {
+            if (g.ready) release(cuts == gl_active ? colour : g.pipelines);
+            if (g.fs) device.destroy(g.fs);
+        }
         for (auto& [key, c] : cut_pipelines)
             if (c.pipe) device.destroy(c.pipe);
-        for (PipelineH p : water_floor)
-            if (p) device.destroy(p);
         if (caster) device.destroy(caster);
         if (caster_tint) device.destroy(caster_tint);
-        if (seam) device.destroy(seam);
         if (seam_late) device.destroy(seam_late);
-        if (depth_reset) device.destroy(depth_reset);
         if (linear_clamp) device.destroy(linear_clamp);
         if (nearest_clamp) device.destroy(nearest_clamp);
         if (compare) device.destroy(compare);
@@ -1103,6 +1149,177 @@ struct SceneRenderer::Impl {
 SceneRenderer::SceneRenderer(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 SceneRenderer::~SceneRenderer() = default;
 
+Result<void> SceneRenderer::Impl::make_colour(ShaderH shader, ColourPipelines* out) {
+    // Only the depth of this one counts: any shader with the exact depth does.
+    const ShaderH depth_shader = fs_quad ? fs_exact : shader;
+    for (int kind = 0; kind < kPipelineKinds; ++kind) {
+        const int cull = kind != kNoCull;
+        for (int blend = 0; blend < kBlendCount; ++blend) {
+            PipelineDesc p;
+            p.vertexShader = vs;
+            p.fragmentShader = shader;
+            p.vertexLayout = {sizeof(GpuVertex), kAttributes};
+            p.cull = !cull ? CullMode::None : kind == kCullFront ? CullMode::Front : CullMode::Back;
+            p.frontFace = FrontFace::CounterClockwise;
+            p.colorFormat = color_format;
+            p.hasDepthStencil = true;
+            p.depthStencil.depthTest = true;
+            p.depthStencil.depthCompare = CompareOp::LessEqual;
+            p.depthStencil.depthWrite = blend == 0;
+            if (blend == 1) {
+                // dst * src alpha + src: STP texels add, the shader gives the others alpha 0 (drawn solid).
+                p.blend.enable = true;
+                p.blend.srcColor = BlendFactor::One;
+                p.blend.dstColor = BlendFactor::SrcAlpha;
+                p.blend.srcAlpha = BlendFactor::Zero;
+                p.blend.dstAlpha = BlendFactor::One;
+            } else if (blend == static_cast<int>(Blend::Average) || blend == static_cast<int>(Blend::Mean)) {
+                // Mean: the shader gives STP texels alpha 0.5 and the others 1 (drawn solid).
+                p.blend.enable = true;
+                p.blend.srcColor = BlendFactor::SrcAlpha;
+                p.blend.dstColor = BlendFactor::OneMinusSrcAlpha;
+                p.blend.srcAlpha = BlendFactor::Zero;
+                p.blend.dstAlpha = BlendFactor::One;
+            } else if (blend == static_cast<int>(Blend::Subtractive)) {
+                // dst - src: no factor keeps a texel solid, so only STP texels may reach this pipeline.
+                p.blend.enable = true;
+                p.blend.srcColor = BlendFactor::One;
+                p.blend.dstColor = BlendFactor::One;
+                p.blend.colorOp = BlendOp::ReverseSubtract;
+                p.blend.srcAlpha = BlendFactor::Zero;
+                p.blend.dstAlpha = BlendFactor::One;
+            } else if (blend == static_cast<int>(Blend::AddQuarter)) {
+                // dst + src * 0.25 (the shader's alpha); STP texels only, like Subtractive.
+                p.blend.enable = true;
+                p.blend.srcColor = BlendFactor::SrcAlpha;
+                p.blend.dstColor = BlendFactor::One;
+                p.blend.srcAlpha = BlendFactor::Zero;
+                p.blend.dstAlpha = BlendFactor::One;
+            }
+            p.blend.writeMask = kWriteR | kWriteG | kWriteB;
+            p.name = "scene";
+            out->descs[kind][blend] = p;
+            auto pipe = device.createPipeline(p);
+            if (!pipe) return Result<void>::fail(pipe.error());
+            out->pipelines[kind][blend] = pipe.value();
+        }
+        // The water's subtraction stops at black as the console's did: a float frame would keep the negative rest
+        // and take it off the glows and fog added later. max(dst, src) first, then dst - src: max(dst - src, 0).
+        PipelineDesc floor = out->descs[kind][static_cast<int>(Blend::Subtractive)];
+        floor.blend.colorOp = BlendOp::Max;
+        floor.name = "scene water floor";
+        auto pipe = device.createPipeline(floor);
+        if (!pipe) return Result<void>::fail(pipe.error());
+        out->water_floor[kind] = pipe.value();
+    }
+    {
+        PipelineDesc p;
+        p.vertexShader = vs;
+        p.fragmentShader = shader;
+        p.vertexLayout = {sizeof(GpuVertex), kAttributes};
+        p.primitive = PrimitiveType::LineList;
+        p.cull = CullMode::None;
+        p.colorFormat = color_format;
+        p.hasDepthStencil = true;
+        p.depthStencil.depthTest = true;
+        p.depthStencil.depthWrite = true;
+        p.depthStencil.depthCompare = CompareOp::LessEqual;
+        p.blend.writeMask = kWriteR | kWriteG | kWriteB;
+        p.name = "scene seams";
+        auto pipe = device.createPipeline(p);
+        if (!pipe) return Result<void>::fail(pipe.error());
+        out->seam = pipe.value();
+    }
+    {
+        PipelineDesc p;
+        p.vertexShader = vs;
+        p.fragmentShader = depth_shader;
+        p.vertexLayout = {sizeof(GpuVertex), kAttributes};
+        p.cull = CullMode::None;
+        p.colorFormat = color_format;
+        p.hasDepthStencil = true;
+        p.depthStencil.depthTest = true;
+        p.depthStencil.depthWrite = true;
+        p.depthStencil.depthCompare = CompareOp::Always;
+        p.blend.writeMask = 0;
+        p.name = "scene depth reset";
+        auto pipe = device.createPipeline(p);
+        if (!pipe) return Result<void>::fail(pipe.error());
+        out->depth_reset = pipe.value();
+    }
+    return Result<void>::ok();
+}
+
+bool SceneRenderer::Impl::use_gl_scene(std::uint32_t cuts, bool wait) {
+    if (auto it = gl_scenes.find(gl_active); it != gl_scenes.end() && it->second.ready) {
+        if (cuts == gl_active) return true;
+        it->second.pipelines = colour;  // with the wireframe ones made since
+    }
+    GlScene& g = gl_scenes[cuts];
+    if (g.failed) return false;
+    if (!g.ready) {
+        if (!g.fs) {
+            std::string text = gl_text;
+            const std::size_t line = text.find('\n');
+            text.insert(line == std::string::npos ? 0 : line + 1,
+                        "#define SH_SCENE_CUTS " + std::to_string(cuts) + "u\n");
+            ShaderDesc fd;
+            fd.stage = ShaderStage::Fragment;
+            fd.glsl = text;
+            fd.samplerNames = std::span(kFsSamplers).first(kSharedSamplers);
+            fd.uniformBlockNames = kFsBlocks;
+            fd.name = "scene.frag exact depth";
+            auto made = device.createShader(fd);
+            if (!made) {
+                log(1, "[SCENE] " + made.error());
+                g.failed = true;
+                return false;
+            }
+            g.fs = made.value();
+        }
+        PipelineDesc first;
+        first.vertexShader = vs;
+        first.fragmentShader = g.fs;
+        if (!device.pipelineReady(first) && !wait) return false;
+        if (auto made = make_colour(g.fs, &g.pipelines); !made) {
+            log(1, "[SCENE] " + made.error());
+            g.failed = true;
+            return false;
+        }
+        g.ready = true;
+    }
+    colour = g.pipelines;
+    gl_active = cuts;
+    return true;
+}
+
+std::uint32_t SceneRenderer::Impl::gl_cuts(const LightBlock& lights, bool own_beam, bool shadows) const {
+    std::uint32_t cuts = kCutRt;
+    const auto cut = [&](bool used, SceneCuts bit) { cuts |= used ? 0u : static_cast<std::uint32_t>(bit); };
+    const bool shadow = shadows || gl_use.shadows;
+    const bool beams = lights.beam_info[0] > 0.5f;
+    const bool held = shadow && lights.shadow[0] > 0.5f && lights.info[0] > 0.5f;
+    cut(beams, kCutBeams);
+    cut(!beams, kCutOneBeam);
+    cut(shadow, kCutShadow);
+    cut(held, kCutHeld);
+    // The map light takes the shadow map while the flashlight is off: its filter is in the program once.
+    cut(beams || own_beam || !held, kCutFlashlight);
+    cut(lights.info[0] > 0.5f || gl_use.map_lights, kCutLights);
+    cut(lights.info[1] > 0.5f, kCutSun);
+    cut(lights.info[3] > 0.5f, kCutFlakes);
+    cut(!mip_levels.empty(), kCutMips);
+    return cuts;
+}
+
+void SceneRenderer::expect(const SceneUse& use) { impl_->gl_use = use; }
+
+bool SceneRenderer::build_ahead() {
+    if (!device_is_gl(impl_->device) || impl_->colour.seam) return true;
+    const std::uint32_t cuts = impl_->gl_cuts(LightBlock{}, false, false);
+    return impl_->use_gl_scene(cuts, false) || impl_->gl_scenes[cuts].failed;
+}
+
 Result<std::unique_ptr<SceneRenderer>> SceneRenderer::create(Device& device, TextureFormat color_format) {
     using R = Result<std::unique_ptr<SceneRenderer>>;
     auto impl = std::make_unique<Impl>(device, color_format);
@@ -1169,71 +1386,11 @@ Result<std::unique_ptr<SceneRenderer>> SceneRenderer::create(Device& device, Tex
            : quad_ops     ? "[SCENE] shadows and map lights shared over 2x2 quads"
                           : "[SCENE] shadows and map lights shared over 2x2 quads (by derivatives)");
 
-    for (int kind = 0; kind < kPipelineKinds; ++kind) {
-        const int cull = kind != kNoCull;
-        for (int blend = 0; blend < kBlendCount; ++blend) {
-            PipelineDesc p;
-            p.vertexShader = impl->vs;
-            p.fragmentShader = colour_fs;
-            p.vertexLayout = {sizeof(GpuVertex), kAttributes};
-            p.cull = !cull ? CullMode::None : kind == kCullFront ? CullMode::Front : CullMode::Back;
-            p.frontFace = FrontFace::CounterClockwise;
-            p.colorFormat = color_format;
-            p.hasDepthStencil = true;
-            p.depthStencil.depthTest = true;
-            p.depthStencil.depthCompare = CompareOp::LessEqual;
-            p.depthStencil.depthWrite = blend == 0;
-            if (blend == 1) {
-                // dst * src alpha + src: STP texels add, the shader gives the others alpha 0 (drawn solid).
-                p.blend.enable = true;
-                p.blend.srcColor = BlendFactor::One;
-                p.blend.dstColor = BlendFactor::SrcAlpha;
-                p.blend.srcAlpha = BlendFactor::Zero;
-                p.blend.dstAlpha = BlendFactor::One;
-            } else if (blend == static_cast<int>(Blend::Average) || blend == static_cast<int>(Blend::Mean)) {
-                // Mean: the shader gives STP texels alpha 0.5 and the others 1 (drawn solid).
-                p.blend.enable = true;
-                p.blend.srcColor = BlendFactor::SrcAlpha;
-                p.blend.dstColor = BlendFactor::OneMinusSrcAlpha;
-                p.blend.srcAlpha = BlendFactor::Zero;
-                p.blend.dstAlpha = BlendFactor::One;
-            } else if (blend == static_cast<int>(Blend::Subtractive)) {
-                // dst - src: no factor keeps a texel solid, so only STP texels may reach this pipeline.
-                p.blend.enable = true;
-                p.blend.srcColor = BlendFactor::One;
-                p.blend.dstColor = BlendFactor::One;
-                p.blend.colorOp = BlendOp::ReverseSubtract;
-                p.blend.srcAlpha = BlendFactor::Zero;
-                p.blend.dstAlpha = BlendFactor::One;
-            } else if (blend == static_cast<int>(Blend::AddQuarter)) {
-                // dst + src * 0.25 (the shader's alpha); STP texels only, like Subtractive.
-                p.blend.enable = true;
-                p.blend.srcColor = BlendFactor::SrcAlpha;
-                p.blend.dstColor = BlendFactor::One;
-                p.blend.srcAlpha = BlendFactor::Zero;
-                p.blend.dstAlpha = BlendFactor::One;
-            }
-            p.blend.writeMask = kWriteR | kWriteG | kWriteB;
-            p.name = "scene";
-            impl->descs[kind][blend] = p;
-            auto pipe = device.createPipeline(p);
-            if (!pipe) return R::fail(pipe.error());
-            impl->pipelines[kind][blend] = pipe.value();
-            // A backend without line fill keeps the filled pipeline (pick falls back to it), and so do phones: the
-            // wireframe is the map editor's, and each of these builds takes them up to seconds.
-            if (impl->fs_quad) continue;
-            p.wireframe = true;
-            p.name = "scene wireframe";
-            if (auto wire = device.createPipeline(p)) impl->wire_pipelines[kind][blend] = wire.value();
-        }
-        // The water's subtraction stops at black as the console's did: a float frame would keep the negative rest
-        // and take it off the glows and fog added later. max(dst, src) first, then dst - src: max(dst - src, 0).
-        PipelineDesc floor = impl->descs[kind][static_cast<int>(Blend::Subtractive)];
-        floor.blend.colorOp = BlendOp::Max;
-        floor.name = "scene water floor";
-        auto pipe = device.createPipeline(floor);
-        if (!pipe) return R::fail(pipe.error());
-        impl->water_floor[kind] = pipe.value();
+    if (device_is_gl(device)) {
+        // Its programs are built when the frames' light is known (use_gl_scene).
+        impl->gl_text = std::move(exact_glsl);
+    } else if (auto made = impl->make_colour(colour_fs, &impl->colour); !made) {
+        return R::fail(made.error());
     }
     {
         PipelineDesc p;
@@ -1275,58 +1432,26 @@ Result<std::unique_ptr<SceneRenderer>> SceneRenderer::create(Device& device, Tex
         if (!pipe) return R::fail(pipe.error());
         impl->caster_tint = pipe.value();
     }
-    {
-        PipelineDesc p;
-        p.vertexShader = impl->vs;
-        p.fragmentShader = colour_fs;
-        p.vertexLayout = {sizeof(GpuVertex), kAttributes};
-        p.primitive = PrimitiveType::LineList;
-        p.cull = CullMode::None;
-        p.colorFormat = color_format;
-        p.hasDepthStencil = true;
-        p.depthStencil.depthTest = true;
-        p.depthStencil.depthWrite = true;
-        p.depthStencil.depthCompare = CompareOp::LessEqual;
-        p.blend.writeMask = kWriteR | kWriteG | kWriteB;
-        p.name = "scene seams";
-        auto pipe = device.createPipeline(p);
-        if (!pipe) return R::fail(pipe.error());
-        impl->seam = pipe.value();
-        if (impl->fs_quad) {
-            // The late seams (draw): drawn after the opaque surfaces with the rasterised depth and no depth write, so
-            // the depth test drops the line fragments the surfaces cover before they are shaded.
-            const auto fsrc_raster = quad_ops ? shaders::sceneFragQuadRaster() : shaders::sceneFragQuadDerivRaster();
-            ShaderDesc rd = fd;
-            rd.glsl = {};
-            rd.spirv = fsrc_raster.spirv;
-            rd.samplerNames = kFsSamplers;
-            rd.name = "scene.frag quad rasterised depth";
-            if (auto fs_raster = device.createShader(rd)) {
-                impl->fs_quad_raster = fs_raster.value();
-                p.fragmentShader = impl->fs_quad_raster;
-                p.name = "scene seams late";
-                p.depthStencil.depthWrite = false;
-                impl->seam_late_desc = p;
-                if (auto late = device.createPipeline(p)) impl->seam_late = late.value();
-            }
+    if (impl->fs_quad) {
+        // The late seams (draw): drawn after the opaque surfaces with the rasterised depth and no depth write, so
+        // the depth test drops the line fragments the surfaces cover before they are shaded.
+        const auto fsrc_raster = quad_ops ? shaders::sceneFragQuadRaster() : shaders::sceneFragQuadDerivRaster();
+        ShaderDesc rd = fd;
+        rd.glsl = {};
+        rd.spirv = fsrc_raster.spirv;
+        rd.samplerNames = kFsSamplers;
+        rd.name = "scene.frag quad rasterised depth";
+        if (auto fs_raster = device.createShader(rd)) {
+            impl->fs_quad_raster = fs_raster.value();
+            PipelineDesc p = impl->colour.descs[0][0];
+            p.primitive = PrimitiveType::LineList;
+            p.cull = CullMode::None;
+            p.fragmentShader = impl->fs_quad_raster;
+            p.name = "scene seams late";
+            p.depthStencil.depthWrite = false;
+            impl->seam_late_desc = p;
+            if (auto late = device.createPipeline(p)) impl->seam_late = late.value();
         }
-    }
-    {
-        PipelineDesc p;
-        p.vertexShader = impl->vs;
-        p.fragmentShader = impl->fs_exact;
-        p.vertexLayout = {sizeof(GpuVertex), kAttributes};
-        p.cull = CullMode::None;
-        p.colorFormat = color_format;
-        p.hasDepthStencil = true;
-        p.depthStencil.depthTest = true;
-        p.depthStencil.depthWrite = true;
-        p.depthStencil.depthCompare = CompareOp::Always;
-        p.blend.writeMask = 0;
-        p.name = "scene depth reset";
-        auto pipe = device.createPipeline(p);
-        if (!pipe) return R::fail(pipe.error());
-        impl->depth_reset = pipe.value();
     }
     auto lin = device.createSampler({Filter::Linear, Filter::Linear, AddressMode::Repeat, AddressMode::Repeat});
     auto near = device.createSampler({Filter::Nearest, Filter::Nearest, AddressMode::Repeat, AddressMode::Repeat});
@@ -1714,6 +1839,10 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
                      sun_map && view.sun_sampler ? view.sun_sampler : im.nearest);
     pass.bindSampler(ShaderStage::Fragment, 3, water.tint[3] > 0.5f ? im.reflect_color : im.black, im.linear_clamp);
 
+    if (device_is_gl(im.device) && !casters) {
+        im.use_gl_scene(im.gl_cuts(frame_block.lights, fs.flMode[0] > 0.5f, shadows), !im.colour.seam);
+        if (!im.colour.seam) return Result<void>::fail("scene: no program");
+    }
     // What this draw leaves unused: a phone's pipelines are built without it.
     std::uint32_t cuts = 0;
     if (im.fs_quad && !casters) {
@@ -1774,7 +1903,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
             const int slot =
                 (casters ? (tint ? kUpscaleCasterTintSlot : kUpscaleCasterSlot) : kind * kBlendCount + blend) +
                 (map ? kUpscaleMapSlots : 0) + (wire ? kUpscaleWireSlots : 0);
-            PipelineDesc desc = casters ? (tint ? im.caster_tint_desc : im.caster_desc) : im.descs[kind][blend];
+            PipelineDesc desc = casters ? (tint ? im.caster_tint_desc : im.caster_desc) : im.colour.descs[kind][blend];
             if (wire) desc.wireframe = true;
             if (const PipelineH p = im.upscale->pipeline(slot, desc, map)) {
                 if (layer == Layer::ShadowTint) im.tint_frame = im.frame_no;
@@ -2001,7 +2130,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
             return Result<void>::ok();
         }
         if (d.depth_reset) {
-            bind(im.depth_reset);
+            bind(im.colour.depth_reset);
             material(static_cast<float>(b), static_cast<bool>(d.texture), d.texture, 0.0f, d.isolated);
             pass.drawIndexed(d.count, d.first, 0);
             ++stats_.prelit_draws;
@@ -2044,7 +2173,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
         // Below about 540 lines those gaps are thinner than a pixel, and the line on its own pixel covers them.
         const int passes = (px > 0 && py > 0 && !(late && view.pixel_h <= 540)) ? 5 : 1;
         mixed = true;
-        bind(late ? im.pick(kLateSeams, 0, false, draw_cuts() & ~kCutWater) : im.seam);
+        bind(late ? im.pick(kLateSeams, 0, false, draw_cuts() & ~kCutWater) : im.colour.seam);
         for (int s = 0; s < passes; ++s) {
             vsb.seam = {shifts[static_cast<std::size_t>(s)][0], shifts[static_cast<std::size_t>(s)][1], 0,
                         late ? kWorldDepthBias * 8.0f : -1.0f};
@@ -2122,7 +2251,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
                     mirror_layer = 0.0f;
                 }
                 if (subtracted) {
-                    bind(im.water_floor[kind]);
+                    bind(im.colour.water_floor[kind]);
                     material(static_cast<float>(b), static_cast<bool>(tex), tex, texels, false, is_water);
                     pass.drawIndexed(r.count, r.first, 0);
                 }

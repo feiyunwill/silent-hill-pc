@@ -179,6 +179,9 @@ public:
     // The engine's scene renderer on the device (created on first use; null when it cannot be). ShadowPass draws
     // the scene's casters with it.
     scene::SceneRenderer* scene_renderer();
+    // OpenGL: the scene's program built before play. False while the driver is still at it; true also when there is
+    // nothing to build.
+    bool build_scene_ahead();
     // The shadow pre-pass's scene casters (ShadowPass::SceneCasters): uploads of this frame's scene (once per frame
     // serial), outside a pass; the depth of scene item `item` from `light_matrix`, inside the shadow pass.
     bool prepare_scene(rhi::CommandList& cmd);

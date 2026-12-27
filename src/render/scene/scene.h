@@ -515,12 +515,23 @@ std::uint32_t release_generation();
 std::unordered_set<const CellMesh*> resident_meshes();
 
 // Draws frames on one RHI device. GPU copies of cells and textures are made on first use and kept.
+// What the settings let a frame need of the scene's shading. OpenGL's programs hold it from the start, so turning the
+// flashlight on in play does not wait for a build; what is not said here is built when a frame first needs it.
+struct SceneUse {
+    bool shadows = false;     // the flashlight's shadow map
+    bool map_lights = false;  // lamps shaded per pixel (extra_lights)
+};
+
 class SceneRenderer {
 public:
     static Result<std::unique_ptr<SceneRenderer>> create(rhi::Device& device, rhi::TextureFormat color_format);
     ~SceneRenderer();
     SceneRenderer(const SceneRenderer&) = delete;
     SceneRenderer& operator=(const SceneRenderer&) = delete;
+
+    void expect(const SceneUse& use);
+    // OpenGL: builds the program the frames will start with. False while the driver works on it in the background.
+    bool build_ahead();
 
     // Uploads what `frame` needs and the device does not have yet. Outside a render pass.
     Result<void> prepare(rhi::CommandList& cmd, const Frame& frame);
