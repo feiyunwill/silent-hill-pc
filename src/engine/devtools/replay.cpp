@@ -10,6 +10,7 @@
 #include "engine/game_state/save_record.h"
 #include "engine/game_state/session.h"
 #include "engine/loop/game_random.h"
+#include "engine/platform/window.h"
 #include "formats/common/open_file.h"
 
 #include <chrono>
@@ -271,7 +272,7 @@ void replay_tick() {
             for (;;)
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
-        std::exit(0);
+        sh::platform::exit_game();
     }
     // A frame sequence for checking motion (camera jitter): <dir>/t<tick>.png from SH_REPLAY_SHOTS_FROM on.
     if (const char* dir = env("SH_REPLAY_SHOTS")) {

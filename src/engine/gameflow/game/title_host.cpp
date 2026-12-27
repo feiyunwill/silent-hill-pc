@@ -31,6 +31,7 @@
 #include "engine/gameflow/warp_story.h"
 #include "engine/log/sh_log.h"
 #include "engine/menu/menu_model.h"
+#include "engine/platform/window.h"
 #include "engine/player/player.h"
 #include "engine/scripting/saved_map_vars.h"
 #include "engine/text/game_text.h"
@@ -527,7 +528,7 @@ public:
     void quit() override {
         SH_LOG_DEBUG(GAME, "Exit chosen on the title: the program ends");
         link::flush_debug_log();
-        exit(0);
+        sh::platform::exit_game();
     }
     void finish_loading() override {
         link::screen_refresh();

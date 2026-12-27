@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <memory>
+#include <utility>
 #include <vector>
 
 
@@ -33,6 +34,7 @@ namespace {
 
 std::unique_ptr<Renderer> g_renderer;
 std::vector<void (*)()> g_frame_end_listeners;
+std::vector<void (*)()> g_stop_hooks;
 bool g_overlay_native = false;  // this frame's overlay goes onto the window after the present
 void (*g_overlay_hook)() = nullptr;
 overlay::DrawList g_last_window_list;
@@ -252,8 +254,11 @@ bool start(const DriverParams& params) {
     return true;
 }
 
+void before_stop(void (*release)()) { g_stop_hooks.push_back(release); }
+
 void stop() {
     if (!g_renderer) return;
+    for (void (*release)() : std::exchange(g_stop_hooks, {})) release();
     overlay::overlay().release_gpu();
     overlay::window_overlay().release_gpu();
     set_renderer(nullptr);

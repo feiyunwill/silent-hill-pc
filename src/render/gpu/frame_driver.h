@@ -39,6 +39,8 @@ struct DriverParams {
 bool start(const DriverParams& params);
 // Destroys it (the window goes with it). Safe to call twice.
 void stop();
+// `release` runs in stop() while the device is still there: for an owner of GPU objects outside the renderer.
+void before_stop(void (*release)());
 
 // Copies the render configuration and the game's per-frame state into the renderer. Cheap; called at every frame
 // start and before every flush, because the game changes some of it between its table draws (the UI ortho pass).

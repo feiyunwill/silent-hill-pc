@@ -1,6 +1,7 @@
 #include "engine/app/restart.h"
 
 #include "engine/log/sh_log.h"
+#include "engine/platform/window.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -245,7 +246,7 @@ Result<void> restart() {
     SH_LOG("[RESTART] restarting the game with the same command line");
     ShLog_Flush();
     g_restart = true;
-    std::exit(0);
+    sh::platform::exit_game();
 }
 
 }  // namespace sh::app

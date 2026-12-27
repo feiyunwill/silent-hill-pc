@@ -51,6 +51,10 @@ void DrawOnRenderer(gpu::Renderer& r, const std::uint8_t* pixels, int width, int
             return;
         }
         p.renderer = std::move(created.value());
+        gpu::before_stop([] {
+            State().renderer.reset();
+            State().device = nullptr;
+        });
     }
     rhi::CommandList& cmd = r.host().frame();
     auto up = p.renderer->upload(cmd, pixels, width, height, rgba, w, h);

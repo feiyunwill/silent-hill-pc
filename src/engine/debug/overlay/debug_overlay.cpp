@@ -16,6 +16,7 @@
 #include "engine/devtools/tool_mode.h"
 #include "engine/game_state/game_state.h"
 #include "engine/log/sh_log.h"
+#include "engine/platform/window.h"
 #include "engine/screens/drawn_map_view.h"
 #include "engine/screens/screens_view.h"
 #include "engine/vfs/vfs_c.h"
@@ -528,7 +529,7 @@ void DebugOverlay::exit_key(const bool* keys) {
     }
     if (state == gs::GameState::MainMenu) {
         SH_LOG_INFO(CONSOLE, "exit key on the title: the program ends");
-        std::exit(0);
+        sh::platform::exit_game();
     }
     gs::request_warm_reset();
     SH_ECHO("Exit key: back to the title");

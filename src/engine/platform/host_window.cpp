@@ -109,6 +109,34 @@ void hide_window_for_exit()
     SDL_PumpEvents();
 }
 
+void start_watchdog()
+{
+    static bool started = false;
+    if (started)
+        return;
+    started = true;
+    if (SDL_Thread* watchdog = SDL_CreateThread(shutdown_watchdog, "shutdown watchdog", nullptr))
+        SDL_DetachThread(watchdog);
+}
+
+// exit_game() has taken the renderer down already; shutdown() has the rest to do.
+bool g_rendererStopped = false;
+
+void stop_renderer()
+{
+    if (!g_window)
+        return;
+    hide_window_for_exit();
+    sh::timing::stop_vblank();
+    stage("vblank thread joined");
+
+    // The renderer owns the window: its device objects go first, then the window.
+    sh::gpu::stop();
+    g_window = nullptr;
+    g_rendererStopped = true;
+    stage("renderer and window destroyed");
+}
+
 } // namespace
 
 void mark_normal_exit()
@@ -306,6 +334,10 @@ void exit_game()
     mark_normal_exit();
     std::fprintf(stderr, "[host] normal game exit.\n");
     std::fflush(stderr);
+    // Before exit(), not in its handlers: those of the driver's libraries run first and take its compiler apart, while
+    // its own threads may still optimise pipelines until the device is destroyed (a crash inside the driver).
+    start_watchdog();
+    stop_renderer();
     std::exit(0);
 }
 
@@ -315,25 +347,16 @@ void shutdown()
     std::fflush(stderr);
 
     if (g_window)
-    {
-        if (SDL_Thread* watchdog = SDL_CreateThread(shutdown_watchdog, "shutdown watchdog", nullptr))
-            SDL_DetachThread(watchdog);
-    }
+        start_watchdog();
 
     // Every way out of the main loop gets here, including the warm reboot that skips exit_game;
     // the benign teardown exception must take the quiet exit on all of them.
     mark_normal_exit();
-    if (!g_window)
+    if (!g_window && !g_rendererStopped)
         return;
 
-    hide_window_for_exit();
-    sh::timing::stop_vblank();
-    stage("vblank thread joined");
-
-    // The renderer owns the window: its device objects go first, then the window.
-    sh::gpu::stop();
-    g_window = nullptr;
-    stage("renderer and window destroyed");
+    stop_renderer();
+    g_rendererStopped = false;
 
     SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
     SDL_Quit();

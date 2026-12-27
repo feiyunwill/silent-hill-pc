@@ -25,7 +25,8 @@ constexpr WindowMode window_mode_from_config(int value) {
 void start(const char* title, int width, int height, WindowMode mode);
 // Tears everything down; safe to call more than once.
 void shutdown();
-// The normal way out (window close, Alt+F4, quit during a movie). Does not return.
+// The normal way out (window close, Alt+F4, quit during a movie). Does not return. Every end of a running game goes
+// here rather than to exit(): the device has to be gone before it.
 [[noreturn]] void exit_game();
 
 // Applies a window mode and resolution at runtime.
