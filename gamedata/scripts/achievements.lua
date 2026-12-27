@@ -34,6 +34,10 @@ local function raise(name, value)
     end
 end
 
+-- The plate door of the Otherworld hospital has no flag of its own: with the four plates in their places the puzzle
+-- marks the door on the paper map (map3_s03/events.lua, MapEvent_PlateDoorPuzzle), and nothing else sets that mark.
+local PLATE_DOOR_SOLVED = "MapMark_AltHospital2F_NurseCenterBotArrows"
+
 -- A story flag the game sets once, at the moment the achievement describes.
 local ON_FLAG = {
     M0S01_CafeCutsceneDone = "WhatANightmare",
@@ -43,7 +47,7 @@ local ON_FLAG = {
     M1S05_SplitHeadKilled = "WhosAfraidOfAReptile",
     M2S00_DoorOfEclypseOpen = "KeysForEclipse",
     M3S01_PickupUnknownLiquid = "OurLittleSecret",
-    M3S03_PlateDoorCheckDone = "HarryInWonderland",
+    [PLATE_DOOR_SOLVED] = "HarryInWonderland",
     M3S03_LisaVideoTapeWatched = "WhatIsKeepingThatChildAlive",
     M3S04_LisaCutsceneDone = "Loneliness",
     M4S03_TwinfeelerDefeated = "SandCastles",
@@ -192,6 +196,10 @@ local function scary_part()
 end
 
 sh.hooks.on("map.load", function()
+    -- Versions up to 1.5.1 waited for a flag the game never sets: a game in which the door was solved then earns it now.
+    if sh.flag.get(PLATE_DOOR_SOLVED) then
+        earn("HarryInWonderland")
+    end
     local part = scary_part()
     if not part or part[1] ~= scary.name then
         scary.name = part and part[1] or nil
