@@ -67,6 +67,8 @@ layout(constant_id = 21) const uint kCuts = 0u;
 #define SH_WHOLE 2097152u     // the pipeline that takes any draw; the others know what the bits they have stand for
 #define SH_PAST_FOG 4194304u  // the other beams' light per vertex past the fog (v_lamp.w -1)
 #define SH_DEBAND 8388608u
+#define SH_HOLES 16777216u    // the draw's texels may be transparent
+#define SH_CLASSES 33554432u  // they may be more than solid and transparent ones
 
 #ifdef SH_RHI_VULKAN
 #define SH_UBO(slot) layout(std140, set = 3, binding = slot)
@@ -959,12 +961,34 @@ vec4 SampleLevel(int level, bool linear) {
     return vec4(rgb / cov, (stpw * 2.0 > cov) ? 0.5 : 1.0);
 }
 
+#ifdef SH_SCENE_QUAD
+// SampleLevel for texels that are solid or transparent (these black, scene_renderer.cpp upload_texture): the sampler's
+// mean is then their colours' sum over the four, and its alpha the solid ones' share, so one fetch gives what
+// SampleLevel works out of four.
+vec4 SamplePlain(bool linear) {
+    vec2 uv = v_uv;
+    if (v_box.z >= v_box.x) {
+        vec2 size = vec2(textureSize(s_tex, 0));
+        vec2 lo = floor(v_box.xy * size);
+        vec2 hi = max(lo, floor(v_box.zw * size) - 1.0);
+        vec2 q = v_uv * size - 0.5;
+        uv = (linear ? clamp(q, lo + 0.5, hi + 0.5) : clamp(floor(q), lo, hi) + 0.5) / size;
+    }
+    vec4 c = texture(s_tex, uv);
+    if (!SH_HAS(SH_HOLES)) return vec4(c.rgb, 1.0);
+    return c.a < 0.5 ? vec4(0.0) : vec4(c.rgb / c.a, 1.0);
+}
+#endif
+
 // A texture with one level (every texture but an upscaled one, texture_upscale) is the level as it is. An upscaled
 // one is minified at a distance: the level comes from the screen footprint of a texel of level 0, each level is
 // filtered as above (its box scaled with it, so no neighbouring cell of the atlas is read), and two levels blend
 // for the linear filters. Alpha keeps its classes: it is the nearer level's.
 vec4 SampleTexture() {
     bool linear = SH_HAS(SH_LINEAR) && u_modes.z > 0.5;
+#ifdef SH_SCENE_QUAD
+    if (!SH_HAS(SH_CLASSES)) return SamplePlain(linear);
+#endif
     int levels = SH_HAS(SH_MIPS) ? int(u_mat2.x + 0.5) : 1;
     if (levels <= 1) return SampleLevel(0, linear);
     vec2 t0 = v_uv * vec2(textureSize(s_tex, 0));

@@ -231,7 +231,9 @@ enum SceneCuts : std::uint32_t {
     kCutSoftFog = 1u << 20,
     kCutWhole = 1u << 21,
     kCutPastFog = 1u << 22,
-    kCutDeband = 1u << 23,  // the last: CutPipeline's key has 24 bits for them
+    kCutDeband = 1u << 23,
+    kCutHoles = 1u << 24,
+    kCutClasses = 1u << 25,
 };
 constexpr std::uint64_t kAskAgainFrames = 6;  // between two questions whether a pipeline is built
 // The shadow maps count as without translucent casters after this many frames without one: a caster at the edge of
@@ -364,7 +366,57 @@ struct GpuCell {
     Bounds bounds;
     std::vector<Bounds> range_bounds;
     std::vector<std::vector<Chunk>> range_chunks;
+    std::vector<std::uint8_t> range_texels;  // per range the kTexel bits its triangles can show; phones only
 };
+
+// What texels there are, a bit each: scene.frag reads them by these classes.
+constexpr std::uint8_t kTexelSolid = 1;
+constexpr std::uint8_t kTexelHole = 2;     // transparent
+constexpr std::uint8_t kTexelBlended = 4;  // the STP class (scene.frag: alpha under 0.75)
+constexpr std::uint8_t kTexelOther = 8;    // any other alpha
+constexpr std::uint8_t kTexelAny = 15;
+struct TexelMap {
+    int w = 0, h = 0;
+    std::uint8_t all = kTexelAny;
+    std::vector<std::uint8_t> texels;  // empty where all are of one class
+};
+
+TexelMap texel_map(const SceneTexture& t) {
+    TexelMap m;
+    m.w = t.width;
+    m.h = t.height;
+    const std::size_t n = static_cast<std::size_t>(t.width) * static_cast<std::size_t>(t.height);
+    m.texels.resize(n);
+    m.all = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        const std::uint8_t* p = t.rgba.data() + i * 4;
+        const std::uint8_t c = p[3] == 255  ? kTexelSolid
+                               : p[3] == 0  ? kTexelHole
+                               : p[3] < 191 ? kTexelBlended
+                                            : kTexelOther;
+        m.texels[i] = c;
+        m.all |= c;
+    }
+    if ((m.all & (m.all - 1)) == 0) m.texels = {};
+    return m;
+}
+
+// The classes inside a triangle's UV box (scene.frag SampleLevel reads nothing outside it).
+std::uint8_t texels_in_box(const TexelMap& m, const CellVertex& v) {
+    if (m.texels.empty() || v.box_u1 < v.box_u0) return m.all;
+    const auto span = [](float a, float b, int size) {
+        const int lo = static_cast<int>(std::floor(a * static_cast<float>(size)));
+        const int hi = std::max(lo, static_cast<int>(std::floor(b * static_cast<float>(size))) - 1);
+        return std::pair{std::clamp(lo, 0, size - 1), std::clamp(hi, 0, size - 1)};
+    };
+    const auto [x0, x1] = span(v.box_u0, v.box_u1, m.w);
+    const auto [y0, y1] = span(v.box_v0, v.box_v1, m.h);
+    std::uint8_t c = 0;
+    for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x)
+            c |= m.texels[static_cast<std::size_t>(y) * static_cast<std::size_t>(m.w) + static_cast<std::size_t>(x)];
+    return c;
+}
 
 constexpr std::uint32_t kChunkTriangles = 64;
 
@@ -470,7 +522,7 @@ struct SceneRenderer::Impl {
         std::uint64_t ask_at = 0;  // the frame that asks again
         bool failed = false;
     };
-    std::unordered_map<std::uint32_t, CutPipeline> cut_pipelines;
+    std::unordered_map<std::uint64_t, CutPipeline> cut_pipelines;
     std::uint64_t tint_frame = 0;  // the last frame that drew a translucent caster into a shadow map
     PipelineH pick(int kind, int blend, bool wire, std::uint32_t cuts = 0) {
         // A backend without line fill draws the filled one, and so do phones: each of these builds takes them seconds.
@@ -487,10 +539,15 @@ struct SceneRenderer::Impl {
         }
         const PipelineH whole = kind == kLateSeams ? seam_late : colour.pipelines[kind][blend];
         if (!fs_quad || cuts == 0) return whole;
-        CutPipeline& c = cut_pipelines[(cuts << 8) | static_cast<std::uint32_t>(kind * kBlendCount + blend)];
+        return cut_pipeline(whole, kind == kLateSeams ? seam_late_desc : colour.descs[kind][blend],
+                            kind * kBlendCount + blend, cuts);
+    }
+    // `slot`: which pipeline it is, a byte. The whole one until the background has built the cut one.
+    PipelineH cut_pipeline(PipelineH whole, const PipelineDesc& of, int slot, std::uint32_t cuts) {
+        CutPipeline& c = cut_pipelines[(std::uint64_t{cuts} << 8) | static_cast<std::uint32_t>(slot)];
         if (!c.pipe && !c.failed && frame_no >= c.ask_at) {
             c.ask_at = frame_no + kAskAgainFrames;
-            PipelineDesc desc = kind == kLateSeams ? seam_late_desc : colour.descs[kind][blend];
+            PipelineDesc desc = of;
             desc.cuts = cuts;
             desc.name = "scene cut";
             if (device.pipelineReady(desc)) {
@@ -523,6 +580,7 @@ struct SceneRenderer::Impl {
     std::map<const CellMesh*, GpuCell> models;  // library models of ObjectRef (the store keeps each mesh for good)
     std::map<std::pair<std::string, int>, TextureH> textures;
     std::map<decltype(TextureH::raw), std::uint32_t> mip_levels;  // the textures with a mip chain, by handle
+    std::unordered_map<decltype(TextureH::raw), TexelMap> texel_maps;  // the others, by handle; phones only
     std::map<std::uint64_t, TextureH> prelit_textures;
     // The water's mirrored picture (SceneRenderer::reflect) and the frame it was drawn for.
     TextureH reflect_color, reflect_depth;
@@ -644,6 +702,7 @@ struct SceneRenderer::Impl {
         models.clear();
         textures.clear();
         mip_levels.clear();
+        texel_maps.clear();
         prelit_textures.clear();
         texture_retry.clear();
         prelit_retry.clear();
@@ -660,6 +719,7 @@ struct SceneRenderer::Impl {
             if (it->second) {
                 gone.insert(it->second.raw);
                 mip_levels.erase(it->second.raw);
+                texel_maps.erase(it->second.raw);
                 device.destroy(it->second);
             }
             textures.erase(it);
@@ -683,6 +743,7 @@ struct SceneRenderer::Impl {
             if (it == prelit_textures.end()) continue;
             if (it->second) {
                 mip_levels.erase(it->second.raw);
+                texel_maps.erase(it->second.raw);
                 device.destroy(it->second);
             }
             prelit_textures.erase(it);
@@ -733,6 +794,7 @@ struct SceneRenderer::Impl {
                 continue;
             }
             mip_levels.erase(it->second.raw);
+            texel_maps.erase(it->second.raw);
             device.destroy(it->second);
             texture_retry.erase(it->first);
             it = textures.erase(it);
@@ -804,8 +866,17 @@ struct SceneRenderer::Impl {
                     log(1, "[SCENE] " + std::string(name) + " " + std::to_string(source.width) + "x" +
                                std::to_string(source.height) + " drawn at " + std::to_string(t.width) + "x" +
                                std::to_string(t.height) + " (the device limit)");
-                cmd.uploadTexture(tex.value(), {0, 0, t.width, t.height}, std::as_bytes(std::span(t.rgba)));
+                // The colour of a transparent texel shows nowhere, but SamplePlain's mean would take it in.
+                std::vector<std::uint8_t> holes_black;
+                if (fs_quad && mips.empty()) {
+                    holes_black = t.rgba;
+                    for (std::size_t p = 0; p + 3 < holes_black.size(); p += 4)
+                        if (holes_black[p + 3] == 0) holes_black[p] = holes_black[p + 1] = holes_black[p + 2] = 0;
+                }
+                cmd.uploadTexture(tex.value(), {0, 0, t.width, t.height},
+                                  std::as_bytes(std::span(holes_black.empty() ? t.rgba : holes_black)));
                 if (!mips.empty()) mip_levels[tex.value().raw] = static_cast<std::uint32_t>(mips.size() + 1);
+                else if (fs_quad) texel_maps[tex.value().raw] = texel_map(t);
                 for (std::size_t l = 0; l < mips.size(); ++l)
                     cmd.uploadTextureLevel(tex.value(), static_cast<std::uint32_t>(l + 1),
                                            {0, 0, mips[l].width, mips[l].height},
@@ -869,6 +940,33 @@ struct SceneRenderer::Impl {
             pending = pending || waits;
         }
         g.textures_pending = pending;
+        if (fs_quad) classify_ranges(g);
+    }
+
+    void classify_ranges(GpuCell& g) {
+        const CellMesh& m = *g.mesh;
+        g.range_texels.assign(m.ranges.size(), kTexelAny);
+        std::set<std::array<float, 4>> seen;
+        for (std::size_t i = 0; i < m.ranges.size(); ++i) {
+            const CellRange& r = m.ranges[i];
+            const TextureH tex = g.textures[static_cast<std::size_t>(r.material)];
+            const auto map = tex ? texel_maps.find(tex.raw) : texel_maps.end();
+            if (map == texel_maps.end()) continue;
+            const auto count = static_cast<std::uint32_t>(m.indices.size());
+            const std::uint32_t end = std::min(r.first + r.count, count);
+            std::uint8_t c = 0;
+            seen.clear();
+            for (std::uint32_t k = r.first; k < end && c != map->second.all; k += 3) {
+                const CellVertex& v = m.vertices[m.indices[k]];
+                if (seen.insert({v.box_u0, v.box_v0, v.box_u1, v.box_v1}).second) c |= texels_in_box(map->second, v);
+            }
+            g.range_texels[i] = c;
+        }
+    }
+    // The classes a whole texture holds.
+    std::uint8_t texels_of(TextureH tex) const {
+        const auto it = tex ? texel_maps.find(tex.raw) : texel_maps.end();
+        return it != texel_maps.end() ? it->second.all : kTexelAny;
     }
 
     Result<void> make_cell(CommandList& cmd, GpuCell& g) {
@@ -1898,10 +1996,19 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
     // The next draw is more than an opaque surface with all its texels: blended, split by them, isolated, see-through,
     // untextured. `posed`: a posed mesh, which the lamp's rule per pixel leaves alone.
     bool mixed = true, posed = false;
+    std::uint8_t texel_bits = kTexelAny;  // the texel classes of the next draw
+    // The code that reads its texels (scene.frag SamplePlain). Where the draw neither blends nor splits them, a blended
+    // texel is a solid one; beside a hole the sampler's mean of the two would still take its alpha for a share.
+    auto texel_cuts = [&]() -> std::uint32_t {
+        const bool holes = (texel_bits & kTexelHole) != 0;
+        const bool classes = (mixed || holes) && (texel_bits & ~(kTexelSolid | kTexelHole)) != 0;
+        return (holes || classes ? 0u : kCutHoles) | (classes ? 0u : kCutClasses);
+    };
     auto draw_cuts = [&] {
         return cuts == 0
                    ? 0u
-                   : cuts | (mixed ? 0u : kCutMixed) | (holder > 1.5f ? 0u : kCutHolder) | (posed ? kCutLamp : 0u);
+                   : cuts | (mixed ? 0u : kCutMixed) | (holder > 1.5f ? 0u : kCutHolder) | (posed ? kCutLamp : 0u) |
+                         texel_cuts();
     };
     PipelineH bound;
     auto bind = [&](PipelineH p) {
@@ -2091,6 +2198,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
                 if (o.two_sided && kind == kCullBack) kind = kNoCull;
                 mixed = m.semi_transparent || o.see_through > 0.0f ||
                         !shown(m, g.textures[static_cast<std::size_t>(r.material)]);
+                texel_bits = im.texels_of(shown(m, g.textures[static_cast<std::size_t>(r.material)]));
                 const bool up = use(mirrored && kind != kNoCull ? kCullFront : kind, b, level);
                 const TextureH tex = shown(m, g.textures[static_cast<std::size_t>(r.material)]);
                 const float texels = m.semi_transparent ? (semi == 1 ? 2.0f : 1.0f) : 0.0f;
@@ -2111,6 +2219,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
         rt[3] = d.see_through;
         mixed = d.blend != Blend::Opaque || d.isolated || d.see_through > 0.0f || !d.texture;
         posed = true;
+        texel_bits = im.texels_of(d.texture);
         if (d.beam_holder != 0 && !d.isolated && !casters) {
             if (d.beam_holder == frame.beam_holder) holder = 2.0f;
             for (std::size_t i = 0; i < frame.beams.size() && i < kSceneBeams && holder == 0.0f; ++i)
@@ -2190,6 +2299,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
         // Below about 540 lines those gaps are thinner than a pixel, and the line on its own pixel covers them.
         const int passes = (px > 0 && py > 0 && !(late && view.pixel_h <= 540)) ? 5 : 1;
         mixed = true;
+        texel_bits = kTexelAny;
         bind(late ? im.pick(kLateSeams, 0, false, draw_cuts() & ~kCutWater) : im.colour.seam);
         for (int s = 0; s < passes; ++s) {
             vsb.seam = {shifts[static_cast<std::size_t>(s)][0], shifts[static_cast<std::size_t>(s)][1], 0,
@@ -2249,6 +2359,11 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
                 // The original style's water is its own item (kWaterItem), drawn alone.
                 if (subtracted != water_item) continue;
                 if (subtracted ? (semi == 0 || layer != Layer::Color) : skip_range(semi, m)) continue;
+                texel_bits = ri < g.range_texels.size() ? g.range_texels[ri] : kTexelAny;
+                // A half of a semi-transparent material none of its texels belongs to would only discard its pixels.
+                if (m.semi_transparent && !subtracted &&
+                    !(texel_bits & (semi == 1 ? kTexelBlended : kTexelSolid | kTexelOther)))
+                    continue;
                 if (ri < g.range_bounds.size() && cull.out(g.range_bounds[ri], vsb.model_view)) continue;
                 use_lights(ri < g.range_bounds.size() ? light_mask(g.range_bounds[ri], vsb.model_view)
                                                       : light_mask(g.bounds, vsb.model_view));
