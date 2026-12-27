@@ -67,7 +67,14 @@ void AtmospherePass::apply() {
     // estimates of 2 cost 2.6 M GPU cycles a frame at 2400x1080 on a Mali-G78). A wide picture spaces them by its
     // width, at most about 400 across (#26: at 2400 pixels the estimates of 4 took 0.37 M cycles; the occlusion is
     // as soft as the 3x3 mean either way).
-    if (phone_gpu()) in.ao_step = std::clamp(static_cast<int>(in.viewport_w / 400.0f), 4, 8);
+    // On a PC the estimates are as many as a 1080-line picture has pixels, and half of that each way on an integrated
+    // GPU: the composite's mean is as wide as their noise, so more of them on a larger picture show nothing.
+    if (phone_gpu())
+        in.ao_step = std::clamp(static_cast<int>(in.viewport_w / 400.0f), 4, 8);
+    else
+        in.ao_step = std::clamp(
+            static_cast<int>(std::lround(in.viewport_h / (owner_.device().caps().integrated ? 540.0f : 1080.0f))), 1,
+            4);
     in.volumetric = s.volumetric_fog != 0;
     in.scatter = s.fog_scatter;
     in.anisotropy = s.fog_anisotropy;
