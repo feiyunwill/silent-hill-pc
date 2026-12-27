@@ -517,6 +517,7 @@ struct SceneRenderer::Impl {
     SamplerH linear, nearest;
     SamplerH linear_clamp, nearest_clamp;  // the water's mirrored picture
     SamplerH compare;                      // the flashlight shadow map, compared by the sampler; phones only
+    TextureH no_shadow, no_shadow_color;   // the map `compare` reads while there is none: 1x1, the far depth
     TextureH white;
     std::map<std::string, GpuCell> cells;
     std::map<const CellMesh*, GpuCell> models;  // library models of ObjectRef (the store keeps each mesh for good)
@@ -753,6 +754,8 @@ struct SceneRenderer::Impl {
         if (prelit_vertices) device.destroy(prelit_vertices);
         if (prelit_indices) device.destroy(prelit_indices);
         if (white) device.destroy(white);
+        if (no_shadow) device.destroy(no_shadow);
+        if (no_shadow_color) device.destroy(no_shadow_color);
         // On OpenGL `colour` is a copy of one of gl_scenes.
         if (gl_scenes.empty()) release(colour);
         for (auto& [cuts, g] : gl_scenes) {
@@ -1490,6 +1493,21 @@ Result<void> SceneRenderer::prepare(CommandList& cmd, const Frame& frame) {
         const std::uint8_t px[4] = {0, 0, 0, 255};
         cmd.uploadTexture(im.black, {0, 0, 1, 1}, std::as_bytes(std::span(px)));
     }
+    // A comparing sampler may read depth only, so `white` cannot stand in for the map.
+    if (im.fs_quad && !im.no_shadow) {
+        auto d = im.device.createTexture(
+            {TextureFormat::D24S8, 1, 1, kUsageSampled | kUsageDepthStencilTarget, "scene no shadow"});
+        if (!d) return Result<void>::fail(d.error());
+        im.no_shadow = d.value();
+        auto c = im.device.createTexture({TextureFormat::RGBA8, 1, 1, kUsageColorTarget, "scene no shadow colour"});
+        if (!c) return Result<void>::fail(c.error());
+        im.no_shadow_color = c.value();
+        RenderPassDesc desc;
+        desc.color = {im.no_shadow_color, LoadOp::DontCare, StoreOp::DontCare, {}};
+        desc.depthStencil = {im.no_shadow, LoadOp::Clear, StoreOp::Store, 1.f, 0};
+        desc.name = "no shadow";
+        if (cmd.beginRenderPass(desc)) cmd.endRenderPass();
+    }
     if (!im.highlight) {
         auto h = im.device.createTexture({TextureFormat::RGBA8, 1, 1, kUsageSampled, "scene highlight"});
         if (!h) return Result<void>::fail(h.error());
@@ -1929,8 +1947,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
     pass.bindSampler(ShaderStage::Fragment, 1, shadows ? view.shadow_map : im.white,
                      shadows && view.shadow_sampler ? view.shadow_sampler : im.nearest);
     if (im.fs_quad && !casters)
-        pass.bindSampler(ShaderStage::Fragment, 12, shadows ? view.shadow_map : im.white,
-                         shadows ? im.compare : im.nearest);
+        pass.bindSampler(ShaderStage::Fragment, 12, shadows ? view.shadow_map : im.no_shadow, im.compare);
     MatBlock last_mat;
     last_mat.mat = {-1, -1, -1, -1};
     // The frame's ray-traced results, at slots 4 to 6 (black where an effect is off).
