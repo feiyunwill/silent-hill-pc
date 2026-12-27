@@ -138,6 +138,18 @@ constexpr bool fogsToBlack(BlendMode blend) {
     return blend == BlendMode::Add || blend == BlendMode::Subtract || blend == BlendMode::AddQuarter;
 }
 
+// What the vertices of a split are, so that a phone's pipeline leaves the rest of the shader out. The default is
+// anything.
+struct PrimUse {
+    bool textured = true, flat = true;   // textured and untextured vertices
+    bool clut8 = true, direct16 = true;  // texture formats besides the 4-bit one
+    bool art = true;                     // flat art (PrimVertex::geom3d 0)
+    bool decal = true;                   // a surface mark
+    bool placed = true;                  // a view position in front of the eye
+    bool black = false;                  // every vertex colour is black
+};
+PrimUse prim_use(std::span<const PrimVertex> vertices);
+
 // Owns the video-memory texture, the primitive shaders, a streaming vertex buffer and the pipeline cache for one
 // target format. One per device.
 class PrimRenderer {
@@ -168,7 +180,7 @@ public:
     // A block is pushed only when it differs from the last one pushed; fogToBlack comes from the key's blend.
     Result<void> drawSplit(RenderPass& pass, const PrimPipelineKey& key, const PrimVsUniforms& vs,
                            const PrimFsUniforms& fs, const FogRampUniforms& fog, std::uint32_t firstVertex,
-                           std::uint32_t count, float feedbackDamp = 1.f);
+                           std::uint32_t count, float feedbackDamp = 1.f, const PrimUse& use = {});
     // Forget what was pushed (a new pass, or foreign GL calls that may have rebound uniform buffers).
     void resetBindings() { haveVs_ = haveFs_ = haveFog_ = false; }
 

@@ -110,6 +110,7 @@ struct SplitDraw {
     rhi::PrimVsUniforms vs;
     rhi::PrimFsUniforms fs;
     rhi::FogRampUniforms fog;
+    rhi::PrimUse use;      // what its vertices are
     bool rgba = false;     // the RGBA override program (s_rgba)
     bool shadow = false;   // samples the shadow map (s_shadow)
     float damp = 1.f;      // blend constant of ConstantAlpha

@@ -38,6 +38,21 @@ const uint kCuts = 0u;
 #define SH_FILTER 32u     // bilinear and anisotropic filtering of video-memory texels
 #define SH_ANISO 64u
 #define SH_SHARP 128u     // sharp sampling
+#define SH_TEXTURED 256u  // a textured vertex
+#define SH_FLAT 512u      // an untextured one
+#define SH_CLUT8 1024u
+#define SH_DIRECT16 2048u
+#define SH_DITHER 4096u
+#define SH_DEBAND 8192u
+#define SH_SOFT_FOG 16384u
+#define SH_DECAL 32768u
+#define SH_FEEDBACK 65536u
+#define SH_FOLIAGE 131072u
+#define SH_CLASSIC 262144u  // the flashlight's Classic style
+#define SH_SOFT_TOP 524288u // soft highlights
+#define SH_SOFT_EDGE 1048576u  // a shadow_filter above the cheapest, or a shadow that fades with the distance
+#define SH_TO_BLACK 2097152u   // added and subtracted draws
+#define SH_OPAQUE 4194304u     // the others
 
 SH_VARYING(0) centroid in vec4 v_texcoord;
 SH_VARYING(1) in vec4 v_color;
@@ -127,8 +142,8 @@ vec2 sampleVram16(vec2 tc) {
 }
 
 vec2 sampleVram(vec2 tc) {
-    if (v_texfmt < 0.5) return sampleVram4(tc);
-    if (v_texfmt < 1.5) return sampleVram8(tc);
+    if (v_texfmt < 0.5 || (!SH_HAS(SH_CLUT8) && !SH_HAS(SH_DIRECT16))) return sampleVram4(tc);
+    if (SH_HAS(SH_CLUT8) && (v_texfmt < 1.5 || !SH_HAS(SH_DIRECT16))) return sampleVram8(tc);
     return sampleVram16(tc);
 }
 
@@ -303,10 +318,10 @@ vec2 fragCoordGL() {
 void Shade() {
     g_tapCov = 1.0;
     g_tapWt = 1.0;
-    u_fogToBlack = (u_modes.x > 0.5) ? 1 : 0;
+    u_fogToBlack = !SH_HAS(SH_OPAQUE) || (SH_HAS(SH_TO_BLACK) && u_modes.x > 0.5) ? 1 : 0;
     int bilinearFilter = int(u_modes.z + 0.5);
     bool rgba = !SH_HAS(SH_VRAM) || (SH_HAS(SH_OVERRIDE) && u_prog.x > 0.5);
-    bool decal = rgba && v_geom3d > 1.5;
+    bool decal = SH_HAS(SH_DECAL) && rgba && v_geom3d > 1.5;
     // A surface mark is painted on what is already in the target: it writes black with the alpha of what it
     // takes away, so the blend leaves surface * keep. The surface's own light (vertex light, flashlight, shadow,
     // darkness, fog) is all in the target already, and a mark can only darken it.
@@ -320,7 +335,7 @@ void Shade() {
         u_untextured = 0;
         // Framebuffer feedback: the GPU's arithmetic for a textured, non-dithered
         // rectangle on a 1:1 capture; the lit tail is skipped, as for every RGBA override.
-        int fbMode = int(u_prog.y + 0.5);
+        int fbMode = SH_HAS(SH_FEEDBACK) ? int(u_prog.y + 0.5) : 0;
         bool fbSmooth = fbMode >= 4;
         if (fbSmooth) fbMode -= 4;
         if (fbMode > 0) {
@@ -368,7 +383,7 @@ void Shade() {
             fragColor.a *= v_color.a;
         }
     } else {
-        u_untextured = (v_texfmt > 3.5) ? 1 : 0;
+        u_untextured = !SH_HAS(SH_TEXTURED) || (SH_HAS(SH_FLAT) && v_texfmt > 3.5) ? 1 : 0;
         if (u_untextured > 0) {
             fragColor = lut(vec2(1.0));
         } else {
@@ -390,7 +405,7 @@ void Shade() {
     if (u_untextured > 0) flAlbedo = fragColor.rgb;
     if (SH_HAS(SH_FLASHLIGHT) && u_flMode.x > 0.5 && u_fogToBlack == 0) {
         vec3 flP = v_viewpos;
-        bool classic = !SH_HAS(SH_MODERN) || u_flMode.y > 0.5;
+        bool classic = !SH_HAS(SH_MODERN) || (SH_HAS(SH_CLASSIC) && u_flMode.y > 0.5);
         if (flP.z > 0.0) {
             fragColor.rgb *= mix(1.0, classic ? 0.72 : 0.15, u_flColor.w);
             vec3 flDirRaw = u_flDir.xyz;
@@ -443,14 +458,15 @@ void Shade() {
                             dzdu = (luvDx.z * luvDy.y - luvDy.z * luvDx.y) / det;
                             dzdv = (luvDy.z * luvDx.x - luvDx.z * luvDy.x) / det;
                         }
-                        float recvLin = (u_shadowP.w > 0.0) ? shLinDepth(luv.z) : 0.0;
+                        bool fades = SH_HAS(SH_SOFT_EDGE) && u_shadowP.w > 0.0;
+                        float recvLin = fades ? shLinDepth(luv.z) : 0.0;
                         float occ = 0.0;
                         // Modern spreads the kernel over twice the texels for a softer penumbra.
                         vec2 shTexel = u_shadowQ.xy * (classic ? 1.0 : 2.0);
                         vec2 texelPos = luv.xy / shTexel - vec2(0.5);
                         vec2 texelBase = floor(texelPos);
                         vec2 texelFrac = fract(texelPos);
-                        int kr = clamp(int(u_prog.w + 0.5) - 1, 0, 2);
+                        int kr = SH_HAS(SH_SOFT_EDGE) ? clamp(int(u_prog.w + 0.5) - 1, 0, 2) : 0;
                         for (int sy = -kr; sy <= kr + 1; sy++) {
                             float wy = (sy == -kr) ? (1.0 - texelFrac.y) : ((sy == kr + 1) ? texelFrac.y : 1.0);
                             for (int sx = -kr; sx <= kr + 1; sx++) {
@@ -460,7 +476,7 @@ void Shade() {
                                 float sd = texture(s_shadow, suv).r;
                                 float receiverDepth = luv.z + dzdu * (suv.x - luv.x) + dzdv * (suv.y - luv.y);
                                 if (receiverDepth - u_shadowP.x > sd) {
-                                    if (u_shadowP.w > 0.0) {
+                                    if (fades) {
                                         float gap = recvLin - shLinDepth(sd);
                                         occ += weight * (1.0 - clamp(gap / u_shadowP.w, 0.0, 1.0));
                                     } else {
@@ -503,7 +519,7 @@ void Shade() {
             }
             vec3 fl = u_flColor.rgb * (cone * atten * ndl * shadow);
             fragColor.rgb += flAlbedo * fl * (1.0 - clamp(v_fade, 0.0, 1.0));
-            if (u_flMode.z > 0.5) {
+            if (SH_HAS(SH_SOFT_TOP) && u_flMode.z > 0.5) {
                 float pk = max(fragColor.r, max(fragColor.g, fragColor.b));
                 if (pk > 0.85) fragColor.rgb *= (0.85 + 0.15 * (1.0 - exp((0.85 - pk) / 0.15))) / pk;
             }
@@ -511,7 +527,7 @@ void Shade() {
     }
     // soft_fog P3: where all three vertices carry the ramp of their own depth, the fragment evaluates it at
     // its perspective-correct view depth.
-    bool softFog = u_modes.y > 0.5;
+    bool softFog = SH_HAS(SH_SOFT_FOG) && u_modes.y > 0.5;
     float fogSrc = v_fogAmount;
     float fogZ = (v_shadowViewPos.w > 0.0) ? v_shadowViewPos.z / v_shadowViewPos.w : 0.0;
     if (softFog && v_fogP3 > 0.999 && fogZ > 0.0) fogSrc = FogAmountAtZ(fogZ);
@@ -539,29 +555,31 @@ void Shade() {
         fragColor.rgb = mix(fragColor.rgb, u_fog.rgb, fogAmt);
 
     // Ordered dither and 5-bit quantize.
-    mat4 dither = mat4(
-        -4.0, +0.0, -3.0, +1.0,
-        +2.0, -2.0, +3.0, -1.0,
-        -3.0, +1.0, -4.0, +0.0,
-        +3.0, -1.0, +2.0, -2.0) / 255.0;
     vec2 fc = fragCoordGL();
-    ivec2 dc = ivec2(fract(fc / ((u_dither.y > 0.0) ? u_dither.y : 8.0)) * 4.0);
-    float addDither = (u_untextured > 0) ? 1.0 : (1.0 - float(u_fogToBlack));
-    float dStrength = u_dither.x * v_is3d * addDither * (1.0 - fogAmt);
-    fragColor.xyz += vec3(dither[dc.x][dc.y] * dStrength);
-    if (u_dither.x > 0.5 && v_is3d > 0.5) {
-        vec3 qcol = floor(fragColor.xyz * 32.0 + 0.5) / 32.0;
-        fragColor.xyz = mix(qcol, fragColor.xyz, fogAmt);
+    if (SH_HAS(SH_DITHER)) {
+        mat4 dither = mat4(
+            -4.0, +0.0, -3.0, +1.0,
+            +2.0, -2.0, +3.0, -1.0,
+            -3.0, +1.0, -4.0, +0.0,
+            +3.0, -1.0, +2.0, -2.0) / 255.0;
+        ivec2 dc = ivec2(fract(fc / ((u_dither.y > 0.0) ? u_dither.y : 8.0)) * 4.0);
+        float addDither = (u_untextured > 0) ? 1.0 : (1.0 - float(u_fogToBlack));
+        float dStrength = u_dither.x * v_is3d * addDither * (1.0 - fogAmt);
+        fragColor.xyz += vec3(dither[dc.x][dc.y] * dStrength);
+        if (u_dither.x > 0.5 && v_is3d > 0.5) {
+            vec3 qcol = floor(fragColor.xyz * 32.0 + 0.5) / 32.0;
+            fragColor.xyz = mix(qcol, fragColor.xyz, fogAmt);
+        }
     }
-    if (u_dither.z > 0.5 && v_is3d > 0.5) {
+    if (SH_HAS(SH_DEBAND) && u_dither.z > 0.5 && v_is3d > 0.5) {
         float ign = fract(52.9829189 * fract(dot(fc, vec2(0.06711056, 0.00583715))));
         fragColor.xyz += vec3((ign - 0.5) * (0.98 / 255.0));
     }
 
     // foliage_edge (u_rgbaFb.w, opaque splits only, split_plan.cpp): the cutout edge is the 0.33 contour of the
     // filtered coverage; mode 2 also antialiases it with sample coverage under MSAA.
-    if (u_rgbaFb.w > 0.5 && g_tapWt > 0.0 && g_tapCov < 0.33 * g_tapWt) discard;
-    if (u_rgbaFb.w > 1.5 && u_fogToBlack == 0 && g_tapWt > 0.0) {
+    if (SH_HAS(SH_FOLIAGE) && u_rgbaFb.w > 0.5 && g_tapWt > 0.0 && g_tapCov < 0.33 * g_tapWt) discard;
+    if (SH_HAS(SH_FOLIAGE) && u_rgbaFb.w > 1.5 && u_fogToBlack == 0 && g_tapWt > 0.0) {
         float a2cR = g_tapCov / g_tapWt;
         fragColor.a = clamp((a2cR - 0.33) / max(fwidth(a2cR), 0.05) + 0.5, 0.0, 1.0);
     }

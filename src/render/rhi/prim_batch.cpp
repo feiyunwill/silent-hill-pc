@@ -47,22 +47,57 @@ enum PrimCuts : std::uint32_t {
     kCutFilter = 32u,
     kCutAniso = 64u,
     kCutSharp = 128u,
+    kCutTextured = 1u << 8,
+    kCutFlat = 1u << 9,
+    kCutClut8 = 1u << 10,
+    kCutDirect16 = 1u << 11,
+    kCutDither = 1u << 12,
+    kCutDeband = 1u << 13,
+    kCutSoftFog = 1u << 14,
+    kCutDecal = 1u << 15,
+    kCutFeedback = 1u << 16,
+    kCutFoliage = 1u << 17,
+    kCutClassic = 1u << 18,
+    kCutSoftTop = 1u << 19,
+    kCutSoftEdge = 1u << 20,
+    kCutToBlack = 1u << 21,
+    kCutOpaque = 1u << 22,
 };
 constexpr std::uint32_t kAskAgainDraws = 40;
 
-std::uint32_t primCuts(const PrimFsUniforms& fs, bool fogToBlack) {
+std::uint32_t primCuts(const PrimFsUniforms& fs, const PrimUse& use, bool fogToBlack) {
     std::uint32_t cuts = 0;
     const auto cut = [&](bool used, PrimCuts bit) { cuts |= used ? 0u : static_cast<std::uint32_t>(bit); };
     const bool rgba = fs.prog[0] > 0.5f;
-    const bool lit = fs.flMode[0] > 0.5f && !fogToBlack;
+    const bool textured = !rgba && use.textured;
+    // An untextured black surface stays black under any light, and what has no place in the world takes none.
+    const bool lit = fs.flMode[0] > 0.5f && !fogToBlack && use.placed && (rgba || textured || !use.black);
+    const bool modern = fs.flMode[1] <= 0.5f;
+    const bool filter = textured && fs.modes[2] > 0.5f;
     cut(rgba, kCutOverride);
     cut(!rgba, kCutVram);
     cut(lit, kCutFlashlight);
     cut(lit && fs.prog[3] > 0.5f, kCutShadow);
-    cut(lit && fs.flMode[1] <= 0.5f, kCutModern);
-    cut(!rgba && fs.modes[2] > 0.5f, kCutFilter);
-    cut(!rgba && fs.modes[2] > 0.5f && fs.modes[3] > 1.0f, kCutAniso);
-    cut(!rgba && fs.rgbaFb[2] > 0.5f, kCutSharp);
+    cut(lit && modern, kCutModern);
+    cut(lit && !modern, kCutClassic);
+    cut(filter, kCutFilter);
+    cut(filter && fs.modes[3] > 1.0f, kCutAniso);
+    // Flat art alone is drawn sharp at 1, everything at 2; where the filter gate is 2 nothing is.
+    cut(textured && fs.modes[2] < 1.5f && (fs.rgbaFb[2] > 1.5f || (fs.rgbaFb[2] > 0.5f && use.art)), kCutSharp);
+    cut(textured, kCutTextured);
+    cut(!rgba && use.flat, kCutFlat);
+    cut(textured && use.clut8, kCutClut8);
+    cut(textured && use.direct16, kCutDirect16);
+    cut(fs.dither[0] > 0.5f, kCutDither);
+    cut(fs.dither[2] > 0.5f, kCutDeband);
+    cut(fs.modes[1] > 0.5f && use.placed, kCutSoftFog);
+    cut(rgba && use.decal, kCutDecal);
+    cut(rgba && fs.prog[1] > 0.5f, kCutFeedback);
+    cut(fs.rgbaFb[3] > 0.5f, kCutFoliage);
+    cut(lit && fs.flMode[2] > 0.5f, kCutSoftTop);
+    cut(lit && fs.prog[3] > 0.5f && (fs.prog[3] > 1.5f || fs.shadowP[3] > 0.0f), kCutSoftEdge);
+    cut(fogToBlack, kCutToBlack);
+    cut(!fogToBlack, kCutOpaque);
     return cuts;
 }
 
@@ -239,6 +274,21 @@ Result<std::unique_ptr<PrimRenderer>> PrimRenderer::create(Device& device, Textu
     return R::ok(std::move(self));
 }
 
+PrimUse prim_use(std::span<const PrimVertex> vertices) {
+    PrimUse u{false, false, false, false, false, false, false, true};
+    for (const PrimVertex& v : vertices) {
+        const int format = v.page >> 5;  // prim_batch.vert v_texfmt
+        (format >= 4 ? u.flat : u.textured) = true;
+        u.clut8 = u.clut8 || format == 1;
+        u.direct16 = u.direct16 || format == 2 || format == 3;
+        u.art = u.art || v.geom3d < 0.5f;
+        u.decal = u.decal || v.geom3d > 1.5f;
+        u.placed = u.placed || v.vsz > 0.f;
+        u.black = u.black && v.r == 0 && v.g == 0 && v.b == 0;
+    }
+    return u;
+}
+
 Result<void> PrimRenderer::uploadVertices(CommandList& cmd, std::span<const PrimVertex> vertices) {
     if (vertices.size() > maxVertices_) return Result<void>::fail("prim: vertex stream overflow");
     cmd.uploadBuffer(vertices_, 0, std::as_bytes(vertices));
@@ -325,8 +375,9 @@ void PrimRenderer::beginDraws(RenderPass& pass, const PrimVsUniforms& vs, const 
 
 Result<void> PrimRenderer::drawSplit(RenderPass& pass, const PrimPipelineKey& key, const PrimVsUniforms& vs,
                                         const PrimFsUniforms& fs, const FogRampUniforms& fog,
-                                        std::uint32_t firstVertex, std::uint32_t count, float feedbackDamp) {
-    auto p = pipeline(key, phone_ ? primCuts(fs, fogsToBlack(key.blend)) : 0);
+                                        std::uint32_t firstVertex, std::uint32_t count, float feedbackDamp,
+                                        const PrimUse& use) {
+    auto p = pipeline(key, phone_ ? primCuts(fs, use, fogsToBlack(key.blend)) : 0);
     if (!p) return Result<void>::fail(p.error());
     pass.bindPipeline(p.value());
     pass.setBlendConstants(primBlendConstants(key.blend, feedbackDamp));

@@ -98,6 +98,10 @@ SplitDraw plan_split(const Split& split, std::span<const Vertex> vertices, const
                  (in.window_width > 0 && in.window_width < 480) ? 4.f : 8.f,
                  (in.deband && !in.dither && !in.dither_suppressed) ? 1.f : 0.f, ctx.target_height};
     flashlight_block(in, fs);
+    if (split.first < vertices.size()) {
+        const std::size_t left = vertices.size() - split.first;
+        d.use = rhi::prim_use(vertices.subspan(split.first, std::min<std::size_t>(split.count, left)));
+    }
 
     if (d.rgba) {
         const OverrideInfo& o = split.override_info;
@@ -251,14 +255,14 @@ Result<void> issue_split(rhi::RenderPass& pass, rhi::PrimRenderer& prims, const 
     if (draw.floor) {
         rhi::PrimPipelineKey cap = draw.key;
         cap.cap = true;
-        auto r = prims.drawSplit(pass, cap, draw.vs, draw.fs, draw.fog, draw.first, draw.count, draw.damp);
+        auto r = prims.drawSplit(pass, cap, draw.vs, draw.fs, draw.fog, draw.first, draw.count, draw.damp, draw.use);
         if (!r) return r;
         rhi::PrimPipelineKey floor = draw.key;
         floor.floor = true;
-        r = prims.drawSplit(pass, floor, draw.vs, draw.fs, draw.fog, draw.first, draw.count, draw.damp);
+        r = prims.drawSplit(pass, floor, draw.vs, draw.fs, draw.fog, draw.first, draw.count, draw.damp, draw.use);
         if (!r) return r;
     }
-    return prims.drawSplit(pass, draw.key, draw.vs, draw.fs, draw.fog, draw.first, draw.count, draw.damp);
+    return prims.drawSplit(pass, draw.key, draw.vs, draw.fs, draw.fog, draw.first, draw.count, draw.damp, draw.use);
 }
 
 }  // namespace sh::gpu
