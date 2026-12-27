@@ -144,6 +144,11 @@ private:
         std::int32_t lock_heading = 0, lock_stick = 0;
         std::int32_t travel_yaw = 0;
         bool have_travel = false;
+        bool have_path = false;          // 2D control: the way he travels, which bends toward the stick
+        std::int32_t path_yaw = 0;
+        std::uint32_t path_ms = 0;       // the last tick he moved
+        int along = 0;                   // third person: forward or back last tick, and the travel's angle to the view
+        std::int32_t heading = 0;
         std::uint32_t last_run_ms = 0;
         int map = -1, room = -1;
         // The jump back: last tick's back press, the hop running, its time and the clip time last tick.

@@ -310,6 +310,35 @@ SH_TEST(player_control_2d_travels_along_the_screen) {
     SH_CHECK(r.at(V::StepSpeed) == 6144);
 }
 
+// A stick turned by a quarter while he runs: the way he goes bends over several ticks and never jumps.
+SH_TEST(player_stick_bends_the_travel) {
+    for (const bool third_person_2d : {true, false}) {
+        sh::test::FakePlayerRecord r;
+        r.at(V::DeltaTime) = 68;  // 60 fps
+        r.at(V::Control2d) = third_person_2d ? 1 : 0;
+        r.at(V::AltCamera) = 1;
+        r.at(V::WeaponAttack) = -1;
+        r.at(V::AnalogLeftX) = 128;
+        r.at(V::AnalogLeftY) = 0;
+        r.keys = 1;  // forward
+        Player p(r);
+        p.behave();
+        SH_CHECK(r.at(V::RotationY) == 0 && r.at(V::HeadingOffset) == 0);
+        r.at(V::AnalogLeftX) = 218;  // 45 degrees to the right
+        r.at(V::AnalogLeftY) = 38;
+        r.keys = 1 | 8;
+        std::int64_t last = 0;
+        int ticks = 0;
+        for (; ticks < 60; ++ticks) {
+            p.behave();
+            const std::int64_t way = r.at(V::RotationY) + r.at(V::HeadingOffset);
+            SH_CHECK(way >= last && way - last <= 103);  // 18 degrees per 30 fps tick at the most
+            last = way;
+            if (way == 512) break;
+        }
+        SH_CHECK(last == 512 && ticks > 5);
+    }
+}
 
 SH_TEST(player_quick_turn_request_leaves_both_step_taps_to_the_legs) {
     namespace lower = sh::game::harry::lower;

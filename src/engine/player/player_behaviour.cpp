@@ -171,6 +171,21 @@ void Player::alt_control() {
     }
 }
 
+namespace {
+
+constexpr std::int32_t kStickSteers = 24;  // the stick's push, of 128, from which it steers by its angle
+
+// The travel's bend toward `gap` this tick: a quarter of it per 30 fps tick, at most 18 degrees.
+std::int32_t eased_step(std::int32_t gap, std::int32_t dt) {
+    const std::int32_t share = std::min<std::int32_t>(pm::per_tick_30(dt, 1024), 4096);
+    const std::int32_t limit = std::max<std::int32_t>(pm::per_tick_30(dt, 205), 1);
+    std::int32_t step = gap * share / 4096;
+    if (step == 0 && gap != 0) step = gap > 0 ? 1 : -1;
+    return std::clamp(step, -limit, limit);
+}
+
+}  // namespace
+
 void Player::alt_steer_2d(unsigned keys, std::int32_t pad) {
     const std::int32_t dt = static_cast<std::int32_t>(get(V::DeltaTime));
     const bool fwd = (keys & kKeyForward) != 0 || (pad & kPadUp) != 0;
@@ -183,7 +198,7 @@ void Player::alt_steer_2d(unsigned keys, std::int32_t pad) {
     // Past a small dead zone the stick steers by its absolute angle; keys and the digital pad stay 8-way.
     const std::int32_t ax = static_cast<std::int32_t>(get(V::AnalogLeftX)) - 128;
     const std::int32_t ay = static_cast<std::int32_t>(get(V::AnalogLeftY)) - 128;
-    const bool analog = ax * ax + ay * ay >= 24 * 24;
+    const bool analog = ax * ax + ay * ay >= kStickSteers * kStickSteers;
     const std::int32_t stick_x = analog ? ax : in_x;
     const std::int32_t stick_z = analog ? -ay : in_z;
     if (analog) {
@@ -266,12 +281,21 @@ void Player::alt_steer_2d(unsigned keys, std::int32_t pad) {
         if (get(V::Control2dSnap) != 0) {
             set(V::RotationY, pm::wrap_angle(target + 4096));
         } else {
+            // On the move the travel bends toward the stick and draws an arc; from a stand it takes the stick's
+            // direction at once. A stick thrown over to the other side passes its centre: that is still one move.
+            if (alt_.have_path && alt_.last_run_ms - alt_.path_ms <= 150u) {
+                move_yaw = static_cast<std::int16_t>(
+                    pm::wrap_angle(alt_.path_yaw + eased_step(signed_angle(move_yaw - alt_.path_yaw), dt) + 4096));
+            }
             // The body swings toward the travel (cosmetic: travel never waits for it).
-            const std::int32_t diff = static_cast<std::int16_t>(signed_angle(target - facing));
+            const std::int32_t diff = static_cast<std::int16_t>(signed_angle(move_yaw - facing));
             const auto limit = static_cast<std::int16_t>(pm::per_tick_30(dt, 341));  // 30 degrees
             const std::int32_t step = std::clamp<std::int32_t>(diff, -limit, limit);
             set(V::RotationY, pm::wrap_angle(facing + step + 4096));
         }
+        alt_.path_yaw = move_yaw;
+        alt_.path_ms = alt_.last_run_ms;
+        alt_.have_path = true;
     } else {
         alt_.locked = false;
         alt_.have_travel = false;
@@ -357,6 +381,7 @@ void Player::alt_steer_orbit(unsigned keys, std::int32_t pad) {
     set(V::MoveInput, (fwd || back || left || right) ? 1 : 0);
 
     // Forward or back with a side held: travel 45 degrees toward that side (back mirrors it), the walk clip plays.
+    // The stick gives its own angle instead, up to 60 degrees, and the travel bends toward it.
     const int along = (get(V::MoveForward) != 0 ? 1 : 0) - (get(V::MoveBackward) != 0 ? 1 : 0);
     const int across = (get(V::StepRightHold) != 0 ? 1 : 0) - (get(V::StepLeftHold) != 0 ? 1 : 0);
     std::int32_t heading = 0;
@@ -366,6 +391,17 @@ void Player::alt_steer_orbit(unsigned keys, std::int32_t pad) {
             heading = -heading;
         }
     }
+    const std::int32_t ax = static_cast<std::int32_t>(get(V::AnalogLeftX)) - 128;
+    const std::int32_t ay = static_cast<std::int32_t>(get(V::AnalogLeftY)) - 128;
+    if (along != 0 && ax * ax + ay * ay >= kStickSteers * kStickSteers) {
+        const std::int32_t angle = signed_angle(sh::world::fixed_atan2(ax, along > 0 ? -ay : ay));
+        const std::int32_t want = std::clamp<std::int32_t>(along > 0 ? angle : -angle, -683, 683);
+        heading = alt_.along == along ? alt_.heading + eased_step(want - alt_.heading,
+                                                                   static_cast<std::int32_t>(get(V::DeltaTime)))
+                                      : want;
+    }
+    alt_.along = along;
+    alt_.heading = heading;
     // Travel follows the camera at once while the body catches up.
     if (fwd || back || left || right) {
         heading += lag;
