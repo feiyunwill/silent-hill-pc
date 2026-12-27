@@ -227,6 +227,7 @@ struct Settings {
     int modelUpscaling;  // 0 off, 1 tessellation, 2 mesh shaders (renderer = vulkan only)
     int shadowFilter;
     int lampPerPixel;          // 1: the console's lamp on characters evaluated per pixel (lamp_per_pixel)
+    int steadyRate;            // phones: the frame rate held by a smaller scene, 0 = off (steady_rate)
     int lightQuality;          // phones: 0 the lamp by vertices and the shadow unfiltered, 1 per pixel (light_quality)
     int beamShadowLayers;      // 0..3: how many of the other flashlights get a shadow (beam_shadow_layers)
     int beamShadowResolution;  // their shadow tiles' side, 0 = the flashlight's map (beam_shadow_resolution)

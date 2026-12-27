@@ -522,6 +522,8 @@ public:
     void setProfiling(bool on) override { profiling_ = on; }
     void setPassTiming(bool on) override { passTiming_ = on; }
     ProfileStats takeProfileStats() override;
+    void setGpuClock(bool on) override { gpuClock_ = on; }
+    double takeGpuFrameMs() override { return std::exchange(gpuFrameMs_, -1.0); }
     void traceFrames(int frames) override { traceFrames_ = std::max(frames, 0); }
     void preparePipeline(const PipelineDesc& desc) override { buildAhead(desc, false); }
     bool pipelineReady(const PipelineDesc& desc) override { return buildAhead(desc, true); }
@@ -840,6 +842,8 @@ private:
 
     // Profiling.
     bool profiling_ = false;
+    bool gpuClock_ = false;
+    double gpuFrameMs_ = -1.0;
     bool passTiming_ = true;
     std::uint32_t drawCalls_ = 0;
     std::uint64_t triangles_ = 0;
@@ -2724,7 +2728,7 @@ void VulkanDevice::recordPendingInits(VkCommandBuffer cmd) {
 
 void VulkanDevice::beginSpan(const char* name, std::size_t length) {
     Frame& f = frame();
-    if (!f.timed || !passTiming_ || openSpan_ >= 0 || f.queryCount + 2 >= kMaxQueries) return;
+    if (!f.timed || !profiling_ || !passTiming_ || openSpan_ >= 0 || f.queryCount + 2 >= kMaxQueries) return;
     Span s;
     const std::size_t n = std::min(length, s.name.size() - 1);
     std::memcpy(s.name.data(), name, n);
@@ -2757,7 +2761,9 @@ void VulkanDevice::collectTimings(Frame& f) {
         const std::uint64_t t0 = stamps[a] & timestampMask_, t1 = stamps[b] & timestampMask_;
         return t1 >= t0 ? static_cast<double>(t1 - t0) * timestampPeriodNs_ / 1.0e6 : 0.0;
     };
-    gpuMs_ += ms(0, f.queryCount - 1);
+    const double took = ms(0, f.queryCount - 1);
+    gpuFrameMs_ = std::max(gpuFrameMs_, took);
+    gpuMs_ += took;
     gpuTimed_ = true;
     for (const Span& s : f.spans) {
         if (s.end == 0) continue;
@@ -2864,7 +2870,7 @@ CommandList* VulkanDevice::begin() {
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkBeginCommandBuffer(f.cmd, &bi);
-    f.timed = profiling_ && f.queries;
+    f.timed = (profiling_ || gpuClock_) && f.queries;
     if (f.timed) {
         vkCmdResetQueryPool(f.cmd, f.queries, 0, kMaxQueries);
         passApi_.timestamp(f.cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, f.queries, f.queryCount++);
@@ -3782,7 +3788,7 @@ void VulkanPass::drawMeshTasks(std::uint32_t taskGroups) {
 
 void VulkanPass::beginTimedSection(std::string_view name) {
     Frame& f = dev_.frame();
-    if (!f.timed || !dev_.passTiming_ || !dev_.inPass_ || dev_.openSection_ >= 0 || f.queryCount + 4 >= kMaxQueries)
+    if (!f.timed || !dev_.profiling_ || !dev_.passTiming_ || !dev_.inPass_ || dev_.openSection_ >= 0 || f.queryCount + 4 >= kMaxQueries)
         return;
     Span s;
     const std::size_t n = std::min(name.size(), s.name.size() - 1);

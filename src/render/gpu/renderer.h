@@ -7,7 +7,9 @@
 
 #include "render/gpu/backend_name.h"
 #include "render/gpu/gpu_types.h"
+#include "render/gpu/steady.h"
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -105,6 +107,7 @@ public:
     rhi::PrimRenderer& prims();
 
 private:
+    void hold_rate();  // steady_rate: this frame's render scale
     Renderer();
     std::unique_ptr<DeviceHost> host_;
     std::unique_ptr<Vram> vram_;
@@ -122,6 +125,8 @@ private:
     DrawEnv draw_env_;
     DispEnv disp_env_;
     int window_w_ = 0, window_h_ = 0;
+    Steady steady_;
+    std::chrono::steady_clock::time_point frame_at_;
     bool scene_ended_ = false;
 };
 

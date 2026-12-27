@@ -103,6 +103,18 @@ rhi::Device& Renderer::device() { return host_->device(); }
 
 rhi::PrimRenderer& Renderer::prims() { return *prims_; }
 
+void Renderer::hold_rate() {
+    const int rate = render::picture().steady_rate;
+    rhi::Device& dev = host_->device();
+    dev.setGpuClock(rate > 0);
+    const auto now = std::chrono::steady_clock::now();
+    const float frame = std::chrono::duration<float, std::milli>(now - frame_at_).count();
+    frame_at_ = now;
+    float& scale = targets_->view().render_scale;
+    scale = steady_.step(frame, static_cast<float>(dev.takeGpuFrameMs()),
+                         rate > 0 ? 1000.0f / static_cast<float>(rate) : 0.0f, scale);
+}
+
 void Renderer::begin_frame() {
     int w = 0, h = 0;
     host_->window_size(&w, &h);
@@ -111,6 +123,7 @@ void Renderer::begin_frame() {
     const post::TemporalSettings& pacing = post::temporal();
     rhi::vulkanSetFramePacing(host_->device(),
                               {pacing.present_mode, pacing.frames_in_flight, pacing.present_wait != 0});
+    hold_rate();
     if (w != window_w_ || h != window_h_ || targets_->needs_resize()) {
         window_w_ = w;
         window_h_ = h;

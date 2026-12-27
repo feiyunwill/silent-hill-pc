@@ -407,6 +407,10 @@ public:
     // timestamps between passes that can serialise the GPU.
     virtual void setPassTiming(bool /*on*/) {}
     virtual ProfileStats takeProfileStats() { return {}; }
+    // The GPU time of a command list without profiling (steady_rate): the longest of those that finished since the
+    // last call, in milliseconds; negative when none did or the backend does not measure it.
+    virtual void setGpuClock(bool /*on*/) {}
+    virtual double takeGpuFrameMs() { return -1.0; }
     // The commands of the next `frames` command lists to the log, one line per pass, merge, clear and transfer
     // (profiling; backends without it ignore the call).
     virtual void traceFrames(int /*frames*/) {}

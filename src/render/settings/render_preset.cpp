@@ -57,6 +57,7 @@ struct PresetValues
     int   rayTracing;  // the ultra_rtx presets alone: the master switch and every effect under it
     int   lampPerPixel;          // the console's lamp on characters per pixel
     int   lightQuality;          // phones: the lamp's light per pixel, else by vertices with an unfiltered shadow
+    int   steadyRate;            // the frame rate held by a smaller scene, 0 = off
     int   beamShadowLayers;      // the other flashlights that cast shadows
     int   beamShadowResolution;  // their shadow tiles' side, 0 = the flashlight's map
 };
@@ -183,7 +184,7 @@ constexpr PresetValues Mobile()
     v.msaaSamples = 0;
     v.deband = 0;
     v.shadows = 1;
-    v.shadowMapSize = 512;
+    v.shadowMapSize = 1024;
     v.shadowFilter = 0;
     v.renderScale = 0.75f;
     v.waterReflections = 0;
@@ -200,25 +201,27 @@ float g_mobile_scale = 0.75f;
 int   g_screen_lines = 0;  // a phone's or tablet's screen height (its shorter side) in pixels; 0 on a desktop
 
 // A phone's or tablet's presets are their own set, tuned for a phone's GPU (RENDER.md 7.2, the phone table):
-//   mobile    half the screen's lines, the lamp's light by vertices (light_quality 0), the flashlight's shadow at a
-//             small map with the cheapest filter, no map lights;
+//   mobile    at most three quarters of the screen's lines, the lamp's light by vertices and its shadow unfiltered at a
+//             1024 map (light_quality 0), no map lights;
 //   original  the original look at the screen's own lines;
 //   enhanced  (the middle one) the screen's own lines with every light and shadow at a low quality, a picture like a
 //             desktop's ultra without its frame effects: the map's lamps, the extra lamps, the sun with its shadow map,
-//             the flashlight's shadow (which a held light shares, 7.9) at a 512 map with the cheapest filter, which
-//             also halves the sun's taps; no TAA, ambient occlusion, HDR frame, bloom or volumetric fog;
-//   high      enhanced plus ambient occlusion (estimated at every second pixel, atmosphere_pass.cpp), the HDR frame
+//             the lamp's light and shadow as mobile has them (a held light shares the map, 7.9), the sun's taps halved
+//             (shadow_filter 0); no TAA, ambient occlusion, HDR frame, bloom or volumetric fog;
+//   high      enhanced with the flashlight per pixel (light_quality 1), plus ambient occlusion (estimated at every second pixel, atmosphere_pass.cpp), the HDR frame
 //             with the soft tonemapper and bloom, and the volumetric fog, still at the screen's own lines;
-//   ultra     high plus TAA and god rays and the flashlight's map at 1024, at the screen's own lines.
+//   ultra     high plus TAA and god rays, at the screen's own lines.
+// Each holds 60 fps by drawing fewer lines where the GPU needs it (steady_rate, gpu/steady.h).
 // None has the flakes' shadows (particle_shadows) or film grain; RenderPreset_PlatformLimits takes anisotropic
 // filtering, ray tracing and the AI upscaling away. ultra_rtx is not offered on a phone and reads as ultra there.
 //
 // Measured on a 2021 phone (Mali-G78, 2400x1080) in a bar lit by nine lamps, in millions of GPU cycles a frame:
-// see RENDER.md 7.2. Ultra draws the screen's own lines as the other full presets do; a player whose phone cannot
-// keep its frame lowers the Render Scale row.
+// see RENDER.md 7.2.
 
-// Mobile draws half the screen's lines (and columns) whatever the screen: 720 on a 1440-line phone.
-constexpr float kMobileScreenShare = 0.5f;
+// Mobile draws at most three quarters of the screen's lines (and columns), the other presets all of them; steady_rate
+// takes as much of that as the GPU cannot draw in time.
+constexpr float kMobileScreenShare = 0.75f;
+constexpr int kPhoneSteadyRate = 60;
 
 // Trilinear is the most a phone filters: the anisotropic modes are taken by the shader itself (up to 16 taps, each a
 // bilinear quad of palette lookups), which is most of what made high's scene twice mobile's per pixel there.
@@ -235,7 +238,9 @@ float phone_scale(int preset, int screen)
 // The phone's variant of a preset (the table above).
 void phone_variant(int preset, PresetValues& v)
 {
-    if (g_screen_lines <= 0 || preset == RENDER_PRESET_ORIGINAL) return;
+    if (g_screen_lines <= 0) return;
+    v.steadyRate = kPhoneSteadyRate;
+    if (preset == RENDER_PRESET_ORIGINAL) return;
     v.renderScale = phone_scale(preset, g_screen_lines);
     v.postProcess = 0;
     v.postProcessIntensity = 1.0f;
@@ -248,12 +253,14 @@ void phone_variant(int preset, PresetValues& v)
     v.mapLights = 1;
     v.extraLights = 1;
     v.sunShadows = 1;
-    v.shadowMapSize = 512;
+    // The lamp's cheap shadow (light_quality 0) is sharp and clean at this size, and the map costs a phone nothing.
+    v.shadowMapSize = 1024;
     v.shadowFilter = 0;
     v.beamShadowLayers = 1;
     v.upscaler = 0;
     v.godRays = 0;
     if (preset == RENDER_PRESET_ENHANCED) {
+        v.lightQuality = 0;
         v.ambientOcclusion = 0;
         v.hdrFrame = 0;
         v.hdrTonemap = 0;
@@ -269,7 +276,6 @@ void phone_variant(int preset, PresetValues& v)
     if (preset == RENDER_PRESET_HIGH) return;
     v.upscaler = 1;
     v.godRays = 1;
-    v.shadowMapSize = 1024;
 }
 
 std::string_view Trim(std::string_view s)
@@ -446,6 +452,7 @@ extern "C" void RenderPreset_Apply(int preset, sh::config::Settings* cfg) {
     cfg->rtLights             = v.rayTracing;
     cfg->lampPerPixel = v.lampPerPixel;
     cfg->lightQuality = v.lightQuality;
+    cfg->steadyRate = v.steadyRate;
     cfg->beamShadowLayers = v.beamShadowLayers;
     cfg->beamShadowResolution = v.beamShadowResolution;
     if (preset == RENDER_PRESET_MOBILE)
@@ -493,6 +500,7 @@ extern "C" int RenderPreset_Matches(int preset, const sh::config::Settings* cfg)
            c.waterReflections == p.waterReflections && c.rayTracing == p.rayTracing && c.rtShadows == p.rtShadows &&
            c.rtReflections == p.rtReflections && c.rtGi == p.rtGi && c.rtLights == p.rtLights &&
            c.lampPerPixel == p.lampPerPixel && c.lightQuality == p.lightQuality &&
+           c.steadyRate == p.steadyRate &&
            c.beamShadowLayers == p.beamShadowLayers &&
            c.beamShadowResolution == p.beamShadowResolution;
 }
@@ -510,6 +518,10 @@ extern "C" void RenderSettings_Push(void)
     sh::render::graphics().water_reflections = sh::config::settings().waterReflections ? 1 : 0;
     sh::render::graphics().lamp_per_pixel = sh::config::settings().lampPerPixel ? 1 : 0;
     sh::render::graphics().light_quality = sh::config::settings().lightQuality ? 1 : 0;
+    // Not above the frame cap: a rate the game does not run at can never be held.
+    const int cap = sh::config::settings().fpsCap;
+    sh::render::picture().steady_rate =
+        cap > 0 ? std::min(sh::config::settings().steadyRate, cap) : sh::config::settings().steadyRate;
     sh::render::graphics().beam_shadow_layers = sh::config::settings().beamShadowLayers;
     sh::render::graphics().beam_shadow_resolution = sh::config::settings().beamShadowResolution;
     sh::render::graphics().water_glints = sh::config::settings().waterGlints;
