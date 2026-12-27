@@ -214,7 +214,7 @@ private:
         bool failed = false;
     };
     std::unordered_map<std::uint64_t, CutPipeline> cutPipelines_;  // cuts and PrimPipelineKey::pack()
-    bool phone_ = false;
+    bool cuts_ = false;  // each split has a pipeline without the code it leaves unused (PrimCuts): native Vulkan
     TextureH externalVram_;
     TextureH fogRamp_;
     std::array<std::uint8_t, 2 * kFogRampEntries> fogRampBytes_{};

@@ -1453,6 +1453,8 @@ void VulkanDevice::fillCaps() {
     caps_.tessellation = tessellation_;
     caps_.meshShaders = meshShaders_;
     caps_.fragmentQuadOps = c.fragmentQuadOps;
+    constexpr std::uint32_t kAppleVendor = 0x106B;
+    caps_.integrated = props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU && c.vendorId != kAppleVendor;
     caps_.meshShadersMissing = meshShaders_ ? std::string() : meshShadersMissing_;
 }
 

@@ -1,6 +1,5 @@
 #include "render/rhi/prim_batch.h"
 
-#include "render/rhi/phone_shading.h"
 #include "render/rhi/shaders/embedded.h"
 
 #include <algorithm>
@@ -192,7 +191,7 @@ PrimRenderer::PrimRenderer(Device& device, TextureFormat colorFormat, bool depth
     : device_(device),
       colorFormat_(colorFormat),
       depthStencil_(depthStencil),
-      phone_(phoneShading().on && device.backend() == Backend::Vulkan) {}
+      cuts_(device.backend() == Backend::Vulkan) {}
 
 PrimRenderer::~PrimRenderer() {
     for (auto& [key, pipeline] : pipelines_) device_.destroy(pipeline);
@@ -377,7 +376,7 @@ Result<void> PrimRenderer::drawSplit(RenderPass& pass, const PrimPipelineKey& ke
                                         const PrimFsUniforms& fs, const FogRampUniforms& fog,
                                         std::uint32_t firstVertex, std::uint32_t count, float feedbackDamp,
                                         const PrimUse& use) {
-    auto p = pipeline(key, phone_ ? primCuts(fs, use, fogsToBlack(key.blend)) : 0);
+    auto p = pipeline(key, cuts_ ? primCuts(fs, use, fogsToBlack(key.blend)) : 0);
     if (!p) return Result<void>::fail(p.error());
     pass.bindPipeline(p.value());
     pass.setBlendConstants(primBlendConstants(key.blend, feedbackDamp));

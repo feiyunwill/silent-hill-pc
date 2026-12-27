@@ -3,11 +3,14 @@
 
 #pragma once
 
-// Whether the scene and the primitives are shaded the way phones need it (RENDER.md 7.14): the expensive terms shared
-// over 2x2 pixel quads and pipelines without the code a draw leaves unused. On by the platform; SH_QUAD_SHADING in the
-// environment overrides it, to compare: 0 off, 1 on, 2 on with the quads read by derivatives.
+// Whether the scene is shaded the way a small GPU needs it (RENDER.md 7.14): the shadow filters and the map lights
+// shared over 2x2 pixel quads. On for phones and for the integrated GPUs of PCs, where native Vulkan has the quad
+// operations; a card shades every pixel on its own. SH_QUAD_SHADING in the environment overrides it, to compare: 0 off,
+// 1 on, 2 on with the quads read by derivatives.
 
 #include <cstdlib>
+
+#include "render/rhi/rhi.h"
 
 namespace sh::rhi {
 
@@ -16,8 +19,9 @@ struct PhoneShading {
     bool quad_ops = true;  // quad operations where the device has them in the fragment stage
 };
 
-inline PhoneShading phoneShading() {
+inline PhoneShading phoneShading(const Caps& caps) {
     PhoneShading p;
+    p.on = caps.integrated && caps.fragmentQuadOps;
 #if defined(__ANDROID__)
     p.on = true;
 #endif

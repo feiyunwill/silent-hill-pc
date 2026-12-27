@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 
@@ -287,6 +288,8 @@ bool DeviceHost::init_vulkan_native() {
     desc.window = window_;
     desc.surfaceless = surfaceless;
     desc.validation = params_.vulkan_validation;
+    // To compare the picture with a driver on the CPU (lavapipe); far too slow to play.
+    if (const char* cpu = std::getenv("SH_VULKAN_CPU")) desc.allowCpu = *cpu == '1';
     desc.pipelineCacheDir = params_.pipeline_cache_dir;
     desc.gameVersion = params_.game_version;
     desc.pipelinePrewarm = params_.shader_prewarm;

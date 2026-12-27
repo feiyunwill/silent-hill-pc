@@ -31,8 +31,8 @@
 #endif
 
 // What a frame does not use, a bit each (scene_renderer.cpp SceneCuts): the pipeline is built without that code. A
-// phone's GPU pays for code that never runs: an Adreno 610 shaded a frame a quarter slower while the shader held it.
-#if defined(SH_SCENE_QUAD) || (defined(SH_SCENE_CASTER) && defined(SH_RHI_VULKAN))
+// small GPU pays for code that never runs: an Adreno 610 shaded a frame a quarter slower while the shader held it.
+#ifdef SH_RHI_VULKAN
 layout(constant_id = 21) const uint kCuts = 0u;
 #define SH_HAS(bit) ((kCuts & (bit)) == 0u)
 #else
@@ -70,6 +70,7 @@ layout(constant_id = 21) const uint kCuts = 0u;
 #define SH_HOLES 16777216u    // the draw's texels may be transparent
 #define SH_CLASSES 33554432u  // they may be more than solid and transparent ones
 #define SH_PER_PIXEL 67108864u  // light_quality 1: the lamp's rule at the pixel, the shadow filtered
+#define SH_CHARA 134217728u     // a character under the lamp's rule per pixel (lamp_per_pixel)
 
 #ifdef SH_RHI_VULKAN
 #define SH_UBO(slot) layout(std140, set = 3, binding = slot)
@@ -977,7 +978,7 @@ vec4 SampleLevel(int level, bool linear) {
     return vec4(rgb / cov, (stpw * 2.0 > cov) ? 0.5 : 1.0);
 }
 
-#if defined(SH_SCENE_QUAD) || defined(SH_SCENE_CASTER)
+#if defined(SH_SCENE_CASTER) || defined(SH_RHI_VULKAN)
 // SampleLevel for texels that are solid or transparent (these black, scene_renderer.cpp upload_texture): the sampler's
 // mean is then their colours' sum over the four, and its alpha the solid ones' share, so one fetch gives what
 // SampleLevel works out of four.
@@ -1002,7 +1003,7 @@ vec4 SamplePlain(bool linear) {
 // for the linear filters. Alpha keeps its classes: it is the nearer level's.
 vec4 SampleTexture() {
     bool linear = SH_HAS(SH_LINEAR) && u_modes.z > 0.5;
-#if defined(SH_SCENE_QUAD) || defined(SH_SCENE_CASTER)
+#if defined(SH_SCENE_CASTER) || defined(SH_RHI_VULKAN)
     if (!SH_HAS(SH_CLASSES)) return SamplePlain(linear);
 #endif
     int levels = SH_HAS(SH_MIPS) ? int(u_mat2.x + 0.5) : 1;
@@ -1282,18 +1283,16 @@ vec3 OtherBeam(int i, vec3 p, vec3 N, vec3 albedo, vec3 base, bool water, bool o
     inCone *= 2.0 - inCone;
     vec3 lamp = vec3(0.0);
     // A character takes the beam's lamp by its own rule, all around the lamp as the player's own lights him; per
-    // vertex in scene.vert unless it is evaluated here. The phones' variant has it per vertex only: the rule here
-    // made a frame take half again as long on the GPU of a Mali-G78, also where no character was drawn.
+    // vertex in scene.vert unless it is evaluated here. Phones have it per vertex only (SH_CHARA is cut in every
+    // pipeline): the rule here made a frame take half again as long on a Mali-G78, also where no character was drawn.
     bool chara = CharaPixel(water);
     if (chara) {
-#ifndef SH_SCENE_QUAD
-        if (on && u_bLamp.x > 0.5 && u_bCharaEnv.w > 0.5) {
+        if (SH_HAS(SH_CHARA) && on && u_bLamp.x > 0.5 && u_bCharaEnv.w > 0.5) {
             float dim = classic ? 0.72 : 0.15;
             vec3 c = CharaLamp(v_anchor, normalize(v_lamp.xyz), u_bPos[i].xyz, u_bLampVec[i].xyz, u_bLamp.z, u_bLamp.w,
                                u_bCharaEnv.rgb, u_bLampTint.rgb, u_bCharaColor.rgb) / 128.0;
             lamp = max(min(albedo * c, vec3(1.0)) * dim - base, vec3(0.0));
         }
-#endif
     // Up to what the player's own share brings the pixel to (the lamp at its dimming), from whatever it shows
     // without the beams: the same light with his own off as on, where his own already brought the place's ambient.
     } else if (on && u_bLamp.x > 0.5 && v_lamp.w > 0.1 && !water && inCone > 0.0) {
@@ -1435,13 +1434,11 @@ void main() {
     // The water's polygons have one colour of their own, unlit, and subtract their picture with a little more taken
     // off; under it the mirrored picture (u_mat2.w) is added first.
     vec3 rgb = water ? albedo * u_owInfo.w + u_owLook.y : min(albedo * v_color.rgb, vec3(1.0));
-#ifndef SH_SCENE_QUAD
     // The player's own lamp on a character per pixel (lamp_per_pixel): the rule of its vertices at every pixel.
-    if (u_charaEnv.w > 0.5 && CharaPixel(water))
+    if (SH_HAS(SH_CHARA) && u_charaEnv.w > 0.5 && CharaPixel(water))
         rgb = min(albedo * CharaLamp(v_anchor, normalize(v_lamp.xyz), u_lampPos.xyz, u_lampVec.xyz, u_lamp.z,
                                      u_lamp.w, u_charaEnv.rgb, u_lampTint.rgb, u_charaColor.rgb) / 128.0,
                   vec3(1.0));
-#endif
     if (water && u_mat2.w > 0.5) {
         vec2 ndc = u_wProj.xy * (v_viewpos.xy / max(v_viewpos.z, 1.0)) + u_wProj.zw;
         rgb = Mirrored(ndc * 0.5 + 0.5) * u_wTint.rgb;
@@ -1486,7 +1483,7 @@ void main() {
                 // shadow: around and behind the holder it was a second, shadowless light that washed the beam's shadows
                 // out. Outside the cone only the place's own light is left, which is one colour for the frame.
                 vec3 lampOwn = vec3(0.0);
-                if (u_lamp.x > 0.5 && v_lamp.w > 0.5 && !water) {
+                if (SH_HAS(SH_LAMP) && u_lamp.x > 0.5 && v_lamp.w > 0.5 && !water) {
                     vec3 la = LampAmbient();
                     rgb = min(albedo * la, vec3(1.0));
                     if (inCone > 0.0)
@@ -1523,7 +1520,7 @@ void main() {
                 beam *= albedo * (1.0 - clamp(v_color.a, 0.0, 1.0));
                 beam += lampOwn * shadow;
                 rgb += beam;
-                if (u_flMode.z > 0.5) {
+                if (SH_HAS(SH_SOFT_TOP) && u_flMode.z > 0.5) {
                     float pk = max(rgb.r, max(rgb.g, rgb.b));
                     if (pk > 0.85) rgb *= (0.85 + 0.15 * (1.0 - exp((0.85 - pk) / 0.15))) / pk;
                 }
@@ -1644,11 +1641,7 @@ void main() {
                     else if (lit == 1 && !own)
                         rgb = base + one;
                 }
-#ifdef SH_SCENE_QUAD
                 if (SH_HAS(SH_SOFT_TOP) && beamLit && u_flMode.z > 0.5) {
-#else
-                if (u_flMode.z > 0.5) {
-#endif
                     float pk = max(rgb.r, max(rgb.g, rgb.b));
                     if (pk > 0.85) rgb *= (0.85 + 0.15 * (1.0 - exp((0.85 - pk) / 0.15))) / pk;
                 }

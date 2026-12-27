@@ -17,6 +17,7 @@
 #include <set>
 #include <string>
 #include <unordered_set>
+#include "render/gpu/gpu_types.h"
 #include "render/gpu/render_state.h"
 #include "render/scene/model_upscale.h"
 
@@ -206,7 +207,7 @@ bool device_is_gl(const Device& device) { return device.backend() == Backend::Gl
 constexpr int kPipelineKinds = 4;
 constexpr int kLateSeams = kPipelineKinds;  // Impl::pick: the seam lines drawn after the surfaces
 
-// What a draw leaves unused of the phones' colour shader, as scene.frag's SH_* bits (kCuts).
+// What a draw leaves unused of the colour shader, as scene.frag's SH_* bits (kCuts).
 enum SceneCuts : std::uint32_t {
     kCutRt = 1u,
     kCutBeams = 2u,
@@ -235,6 +236,7 @@ enum SceneCuts : std::uint32_t {
     kCutHoles = 1u << 24,
     kCutClasses = 1u << 25,
     kCutPerPixel = 1u << 26,
+    kCutChara = 1u << 27,
 };
 constexpr std::uint64_t kAskAgainFrames = 6;  // between two questions whether a pipeline is built
 // The shadow maps count as without translucent casters after this many frames without one: a caster at the edge of
@@ -367,7 +369,7 @@ struct GpuCell {
     Bounds bounds;
     std::vector<Bounds> range_bounds;
     std::vector<std::vector<Chunk>> range_chunks;
-    std::vector<std::uint8_t> range_texels;  // per range the kTexel bits its triangles can show; phones only
+    std::vector<std::uint8_t> range_texels;  // per range the kTexel bits its triangles can show; with cuts_on
 };
 
 // What texels there are, a bit each: scene.frag reads them by these classes.
@@ -482,7 +484,8 @@ struct SceneRenderer::Impl {
     TextureFormat color_format;
     ShaderH vs, fs;
     ShaderH fs_exact;  // scene.frag writing the fragment's own depth
-    ShaderH fs_quad;   // fs_exact sharing shadows and map lights over 2x2 quads (SH_SCENE_QUAD), phones only
+    ShaderH fs_quad;   // fs_exact sharing shadows and map lights over 2x2 quads (SH_SCENE_QUAD), phone_shading.h
+    bool cuts_on = false;    // each draw has a pipeline without the code it leaves unused (SceneCuts): native Vulkan
     ShaderH fs_quad_raster;  // fs_quad without the fragment's own depth (late seams)
     ShaderH fs_caster;       // the shadow maps' passes alone (SH_SCENE_CASTER)
     // The light tiles last made (fill_light_tiles) and what they were made from.
@@ -516,7 +519,7 @@ struct SceneRenderer::Impl {
     std::string gl_text;                         // scene.frag with its own depth, to put the cuts into
     std::uint32_t gl_active = 0;                 // the cuts of `colour`
     SceneUse gl_use;
-    // pipelines without the code a frame leaves unused (SceneCuts), by cuts, kind and blend; phones only. They are
+    // pipelines without the code a frame leaves unused (SceneCuts), by cuts, kind and blend; with cuts_on. They are
     // built in the background when a frame first asks for them, and the whole one draws until they are there.
     struct CutPipeline {
         PipelineH pipe;
@@ -527,7 +530,7 @@ struct SceneRenderer::Impl {
     std::uint64_t tint_frame = 0;  // the last frame that drew a translucent caster into a shadow map
     PipelineH pick(int kind, int blend, bool wire, std::uint32_t cuts = 0) {
         // A backend without line fill draws the filled one, and so do phones: each of these builds takes them seconds.
-        if (wire && kind != kLateSeams && !fs_quad) {
+        if (wire && kind != kLateSeams && !sh::gpu::phone_gpu()) {
             PipelineH& edges = colour.wire_pipelines[kind][blend];
             if (!edges) {
                 PipelineDesc desc = colour.descs[kind][blend];
@@ -539,7 +542,7 @@ struct SceneRenderer::Impl {
             return edges;
         }
         const PipelineH whole = kind == kLateSeams ? seam_late : colour.pipelines[kind][blend];
-        if (!fs_quad || cuts == 0) return whole;
+        if (!cuts_on || cuts == 0) return whole;
         return cut_pipeline(whole, kind == kLateSeams ? seam_late_desc : colour.descs[kind][blend],
                             kind * kBlendCount + blend, cuts);
     }
@@ -585,7 +588,7 @@ struct SceneRenderer::Impl {
     std::map<const CellMesh*, GpuCell> models;  // library models of ObjectRef (the store keeps each mesh for good)
     std::map<std::pair<std::string, int>, TextureH> textures;
     std::map<decltype(TextureH::raw), std::uint32_t> mip_levels;  // the textures with a mip chain, by handle
-    std::unordered_map<decltype(TextureH::raw), TexelMap> texel_maps;  // the others, by handle; phones only
+    std::unordered_map<decltype(TextureH::raw), TexelMap> texel_maps;  // the others, by handle; with cuts_on
     std::map<std::uint64_t, TextureH> prelit_textures;
     // The water's mirrored picture (SceneRenderer::reflect) and the frame it was drawn for.
     TextureH reflect_color, reflect_depth;
@@ -873,7 +876,7 @@ struct SceneRenderer::Impl {
                                std::to_string(t.height) + " (the device limit)");
                 // The colour of a transparent texel shows nowhere, but SamplePlain's mean would take it in.
                 std::vector<std::uint8_t> holes_black;
-                if (fs_quad && mips.empty()) {
+                if (cuts_on && mips.empty()) {
                     holes_black = t.rgba;
                     for (std::size_t p = 0; p + 3 < holes_black.size(); p += 4)
                         if (holes_black[p + 3] == 0) holes_black[p] = holes_black[p + 1] = holes_black[p + 2] = 0;
@@ -881,7 +884,8 @@ struct SceneRenderer::Impl {
                 cmd.uploadTexture(tex.value(), {0, 0, t.width, t.height},
                                   std::as_bytes(std::span(holes_black.empty() ? t.rgba : holes_black)));
                 if (!mips.empty()) mip_levels[tex.value().raw] = static_cast<std::uint32_t>(mips.size() + 1);
-                else if (fs_quad) texel_maps[tex.value().raw] = texel_map(t);
+                else if (cuts_on)
+                    texel_maps[tex.value().raw] = texel_map(t);
                 for (std::size_t l = 0; l < mips.size(); ++l)
                     cmd.uploadTextureLevel(tex.value(), static_cast<std::uint32_t>(l + 1),
                                            {0, 0, mips[l].width, mips[l].height},
@@ -945,7 +949,7 @@ struct SceneRenderer::Impl {
             pending = pending || waits;
         }
         g.textures_pending = pending;
-        if (fs_quad) classify_ranges(g);
+        if (cuts_on) classify_ranges(g);
     }
 
     void classify_ranges(GpuCell& g) {
@@ -1264,6 +1268,7 @@ Result<void> SceneRenderer::Impl::make_colour(ShaderH shader, ColourPipelines* o
             PipelineDesc p;
             p.vertexShader = vs;
             p.fragmentShader = shader;
+            if (sh::gpu::phone_gpu()) p.cuts = kCutChara;  // never used there: not in the whole one either
             p.vertexLayout = {sizeof(GpuVertex), kAttributes};
             p.cull = !cull ? CullMode::None : kind == kCullFront ? CullMode::Front : CullMode::Back;
             p.frontFace = FrontFace::CounterClockwise;
@@ -1472,9 +1477,11 @@ Result<std::unique_ptr<SceneRenderer>> SceneRenderer::create(Device& device, Tex
     auto fs_caster = device.createShader(fd);
     if (!fs_caster) return R::fail(fs_caster.error());
     impl->fs_caster = fs_caster.value();
-    // The colour pipelines of a phone share the shadow filters and the map lights over 2x2 quads (scene.frag
-    // SH_SCENE_QUAD, RENDER.md 7.14), by quad operations in the fragment stage or, without them, by fine derivatives.
-    const PhoneShading phone = phoneShading();
+    // The colour pipelines of a phone or an integrated GPU share the shadow filters and the map lights over 2x2 quads
+    // (scene.frag SH_SCENE_QUAD, RENDER.md 7.14), by quad operations in the fragment stage or, without them, by fine
+    // derivatives.
+    impl->cuts_on = device.backend() == Backend::Vulkan;
+    const PhoneShading phone = phoneShading(device.caps());
     const bool quad_ops = phone.quad_ops && device.caps().fragmentQuadOps;
     ShaderH colour_fs = impl->fs_exact;
     const auto fsrc_quad = quad_ops ? shaders::sceneFragQuad() : shaders::sceneFragQuadDeriv();
@@ -1964,9 +1971,9 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
         im.use_gl_scene(im.gl_cuts(frame_block.lights, fs.flMode[0] > 0.5f, shadows), !im.colour.seam);
         if (!im.colour.seam) return Result<void>::fail("scene: no program");
     }
-    // What this draw leaves unused: a phone's pipelines are built without it.
+    // What this draw leaves unused: its pipeline is built without it.
     std::uint32_t cuts = 0;
-    if (im.fs_quad && !casters) {
+    if (im.cuts_on && !casters) {
         const LightBlock& lb = frame_block.lights;
         const bool held = lb.shadow[0] > 0.5f && lb.info[0] > 0.5f;
         const bool own = fs.flMode[0] > 0.5f;
@@ -1994,7 +2001,8 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
         cut(false, kCutWhole);
         cut(vsb.beam_past[0] > 0.5f, kCutPastFog);
         cut(fs.dither[2] > 0.5f, kCutDeband);
-        cut(sh::render::graphics().light_quality != 0, kCutPerPixel);
+        cut(sh::render::graphics().light_quality != 0 || !im.fs_quad, kCutPerPixel);
+        cut(!sh::gpu::phone_gpu() && (lb.chara_env[3] > 0.5f || lb.beam_chara_env[3] > 0.5f), kCutChara);
     }
     // The posed mesh drawn is a flashlight holder's own body: u_mat2.w 2 for the frame's own beam, 3 + i for
     // Frame::beams[i]; 0 otherwise.
@@ -2011,17 +2019,16 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
         return (holes || classes ? 0u : kCutHoles) | (classes ? 0u : kCutClasses);
     };
     auto draw_cuts = [&] {
-        return cuts == 0
-                   ? 0u
-                   : cuts | (mixed ? 0u : kCutMixed) | (holder > 1.5f ? 0u : kCutHolder) | (posed ? kCutLamp : 0u) |
-                         texel_cuts();
+        return cuts == 0 ? 0u
+                         : cuts | (mixed ? 0u : kCutMixed) | (holder > 1.5f ? 0u : kCutHolder) |
+                               (posed ? kCutLamp : kCutChara) | texel_cuts();
     };
     PipelineH bound;
     auto bind = [&](PipelineH p) {
         if (casters) {
             const bool tint = layer == Layer::ShadowTint;
-            // A phone's caster reads its texture as the colour pass does, and not at all where it has no holes.
-            p = im.pick_caster(tint, !im.fs_quad ? 0u
+            // A caster reads its texture as the colour pass does, and not at all where it has no holes.
+            p = im.pick_caster(tint, !im.cuts_on ? 0u
                                                  : (tint ? 0u : kCutTint) | (mixed ? 0u : kCutMixed) |
                                                        (im.mip_levels.empty() ? kCutMips : 0u) |
                                                        (view.fs.modes[2] > 0.5f ? 0u : kCutLinear) | texel_cuts());

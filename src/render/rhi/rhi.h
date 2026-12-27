@@ -265,6 +265,7 @@ struct Caps {
     bool meshShaders = false;         // PipelineDesc::taskShader / meshShader (VK_EXT_mesh_shader)
     std::string meshShadersMissing;   // why meshShaders is false on a backend that has tessellation ("" otherwise)
     bool fragmentQuadOps = false;     // SPIR-V subgroup quad operations in fragment shaders (native Vulkan)
+    bool integrated = false;          // native Vulkan: a GPU that shares the PC's memory; Apple's shade like a card
     bool backgroundPipelines = false;  // OpenGL: pipelineReady starts a build and tells when it is done
 };
 
