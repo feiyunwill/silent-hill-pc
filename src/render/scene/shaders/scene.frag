@@ -69,6 +69,7 @@ layout(constant_id = 21) const uint kCuts = 0u;
 #define SH_DEBAND 8388608u
 #define SH_HOLES 16777216u    // the draw's texels may be transparent
 #define SH_CLASSES 33554432u  // they may be more than solid and transparent ones
+#define SH_PER_PIXEL 67108864u  // light_quality 1: the lamp's rule at the pixel, the shadow filtered
 
 #ifdef SH_RHI_VULKAN
 #define SH_UBO(slot) layout(std140, set = 3, binding = slot)
@@ -642,7 +643,22 @@ vec3 FlashlightShadowQuick(vec3 p, vec3 L, float d) {
     bool inside = lp.w > 0.0 && all(lessThan(abs(luv.xy - 0.5), vec2(0.5))) && luv.z < 1.0;
     return inside ? light : vec3(1.0);
 }
+vec3 SurfaceNormal(vec3 p);
+// light_quality 0: one compare of the sampler's four texels. It follows no receiver plane: the point is taken off the
+// surface by a texel and a half of the map instead, or a slanted roof is striped with its own shadow.
+vec3 FlashlightShadowOne(vec3 p, vec3 L, float d) {
+    vec4 P = u_shadowP, Q = u_shadowQ;
+    vec4 lp = u_shadowMatrix * vec4(p + L * (P.y * d) + SurfaceNormal(p) * (3.0 * Q.x * d / u_beamK.w), 1.0);
+    float inv = 1.0 / max(lp.w, Q.z);
+    vec3 luv = lp.xyz * inv * 0.5 + 0.5;
+    float bias = Q.z * inv * inv * (4.0 + 0.02 * lp.w) * (P.x * (1.0 / 0.0018));
+    vec3 light = vec3(1.0 - P.z * (1.0 - textureLod(s_shadowCompare, vec3(luv.xy, luv.z - bias), 0.0)));
+    if (SH_HAS(SH_TINT)) light *= mix(vec3(1.0), TintTap(s_shadowTint, Q, kWholeMap, luv.xy, lp.w), P.z);
+    bool inside = lp.w > 0.0 && all(lessThan(abs(luv.xy - 0.5), vec2(0.5))) && luv.z < 1.0;
+    return inside ? light : vec3(1.0);
+}
 vec3 FlashlightShadowPhone(vec3 p, vec3 L, float d) {
+    if (!SH_HAS(SH_PER_PIXEL)) return FlashlightShadowOne(p, L, d);
     if (SH_HAS(SH_SMOOTH) && u_prog.w > 1.5) return FlashlightShadowQuad(p, L, d);
     return FlashlightShadowQuick(p, L, d);
 }
@@ -1229,7 +1245,8 @@ void PhoneBeam(vec3 albedo, bool lit, bool water, inout vec3 rgb) {
     if (SH_HAS(SH_LAMP)) {
         bool ruled = lit && !water && (!SH_HAS(SH_WHOLE) || (u_lamp.x > 0.5 && v_lamp.w > 0.5));
         vec3 place = min(albedo * u_beamAmbient.rgb, vec3(1.0));
-        vec3 full = min(albedo * PhoneLamp(p, v_lamp.xyz), vec3(1.0));
+        // light_quality 0: the lamp as the vertices have it (v_color), as on the console.
+        vec3 full = SH_HAS(SH_PER_PIXEL) ? min(albedo * PhoneLamp(p, v_lamp.xyz), vec3(1.0)) : rgb;
         rgb = ruled ? place : rgb;
         lamp = ruled ? max(full - place, vec3(0.0)) * (dim * inCone) : vec3(0.0);
     }

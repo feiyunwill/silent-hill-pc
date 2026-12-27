@@ -56,6 +56,7 @@ struct PresetValues
     int   waterReflections;  // the characters mirrored under the console's water surface
     int   rayTracing;  // the ultra_rtx presets alone: the master switch and every effect under it
     int   lampPerPixel;          // the console's lamp on characters per pixel
+    int   lightQuality;          // phones: the lamp's light per pixel, else by vertices with an unfiltered shadow
     int   beamShadowLayers;      // the other flashlights that cast shadows
     int   beamShadowResolution;  // their shadow tiles' side, 0 = the flashlight's map
 };
@@ -106,7 +107,7 @@ constexpr PresetValues kOriginal = {
     .softHighlights = 0, .postProcess = 0, .postProcessIntensity = 1.0f,
     .tonemap = 0, .usePgxp = 0, .softFog = 0,
     .smoothModels = 0, .foliageEdge = 0, .loadScreenTrail = 1,
-    .renderScale = 1.0f, .shadowMapSize = 1024, .shadowFilter = 1, .beamShadowLayers = 3};
+    .renderScale = 1.0f, .shadowMapSize = 1024, .shadowFilter = 1, .lightQuality = 1, .beamShadowLayers = 3};
 
 constexpr PresetValues Enhanced()
 {
@@ -186,6 +187,7 @@ constexpr PresetValues Mobile()
     v.shadowFilter = 0;
     v.renderScale = 0.75f;
     v.waterReflections = 0;
+    v.lightQuality = 0;
     v.beamShadowLayers = 1;
     return v;
 }
@@ -198,7 +200,8 @@ float g_mobile_scale = 0.75f;
 int   g_screen_lines = 0;  // a phone's or tablet's screen height (its shorter side) in pixels; 0 on a desktop
 
 // A phone's or tablet's presets are their own set, tuned for a phone's GPU (RENDER.md 7.2, the phone table):
-//   mobile    half the screen's lines, the flashlight's shadow at a small map with the cheapest filter, no map lights;
+//   mobile    half the screen's lines, the lamp's light by vertices (light_quality 0), the flashlight's shadow at a
+//             small map with the cheapest filter, no map lights;
 //   original  the original look at the screen's own lines;
 //   enhanced  (the middle one) the screen's own lines with every light and shadow at a low quality, a picture like a
 //             desktop's ultra without its frame effects: the map's lamps, the extra lamps, the sun with its shadow map,
@@ -442,6 +445,7 @@ extern "C" void RenderPreset_Apply(int preset, sh::config::Settings* cfg) {
     cfg->rtGi                 = v.rayTracing;
     cfg->rtLights             = v.rayTracing;
     cfg->lampPerPixel = v.lampPerPixel;
+    cfg->lightQuality = v.lightQuality;
     cfg->beamShadowLayers = v.beamShadowLayers;
     cfg->beamShadowResolution = v.beamShadowResolution;
     if (preset == RENDER_PRESET_MOBILE)
@@ -488,7 +492,8 @@ extern "C" int RenderPreset_Matches(int preset, const sh::config::Settings* cfg)
            c.extraLights == p.extraLights && c.bulletDecals == p.bulletDecals &&
            c.waterReflections == p.waterReflections && c.rayTracing == p.rayTracing && c.rtShadows == p.rtShadows &&
            c.rtReflections == p.rtReflections && c.rtGi == p.rtGi && c.rtLights == p.rtLights &&
-           c.lampPerPixel == p.lampPerPixel && c.beamShadowLayers == p.beamShadowLayers &&
+           c.lampPerPixel == p.lampPerPixel && c.lightQuality == p.lightQuality &&
+           c.beamShadowLayers == p.beamShadowLayers &&
            c.beamShadowResolution == p.beamShadowResolution;
 }
 
@@ -504,6 +509,7 @@ extern "C" void RenderSettings_Push(void)
     sh::render::flashlight().shadow_filter = sh::config::settings().shadowFilter;
     sh::render::graphics().water_reflections = sh::config::settings().waterReflections ? 1 : 0;
     sh::render::graphics().lamp_per_pixel = sh::config::settings().lampPerPixel ? 1 : 0;
+    sh::render::graphics().light_quality = sh::config::settings().lightQuality ? 1 : 0;
     sh::render::graphics().beam_shadow_layers = sh::config::settings().beamShadowLayers;
     sh::render::graphics().beam_shadow_resolution = sh::config::settings().beamShadowResolution;
     sh::render::graphics().water_glints = sh::config::settings().waterGlints;

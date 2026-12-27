@@ -328,6 +328,7 @@ inline constexpr Setting kSettings[] = {
     keys::whole("water_pattern_size", &keys::C::waterPatternSize, 0, -5, 5, "the water picture's size in steps of 15%, 0 default"),
     keys::whole("shadow_filter", &keys::C::shadowFilter, 1, 0, 2, "shadow edge filter: 2x2, 3x3, 5x5"),
     keys::flag("lamp_per_pixel", &keys::C::lampPerPixel, 0, "the console's lamp on characters per pixel"),
+    keys::flag("light_quality", &keys::C::lightQuality, 1, "phones: the flashlight's light per pixel, its shadow filtered"),
     keys::whole("beam_shadow_layers", &keys::C::beamShadowLayers, 3, 0, 3, "the other flashlights that cast shadows"),
     keys::whole("beam_shadow_resolution", &keys::C::beamShadowResolution, 0, 0, 2048, "their shadow maps' side, 0: the flashlight's"),
     keys::word("model_upscaling", &keys::C::modelUpscaling, 0, keys::kUpscaling, 0, "off, tessellation or mesh_shaders (renderer = vulkan)"),

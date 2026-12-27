@@ -234,6 +234,7 @@ enum SceneCuts : std::uint32_t {
     kCutDeband = 1u << 23,
     kCutHoles = 1u << 24,
     kCutClasses = 1u << 25,
+    kCutPerPixel = 1u << 26,
 };
 constexpr std::uint64_t kAskAgainFrames = 6;  // between two questions whether a pipeline is built
 // The shadow maps count as without translucent casters after this many frames without one: a caster at the edge of
@@ -1993,6 +1994,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
         cut(false, kCutWhole);
         cut(vsb.beam_past[0] > 0.5f, kCutPastFog);
         cut(fs.dither[2] > 0.5f, kCutDeband);
+        cut(sh::render::graphics().light_quality != 0, kCutPerPixel);
     }
     // The posed mesh drawn is a flashlight holder's own body: u_mat2.w 2 for the frame's own beam, 3 + i for
     // Frame::beams[i]; 0 otherwise.
