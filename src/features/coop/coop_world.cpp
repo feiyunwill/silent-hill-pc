@@ -45,12 +45,10 @@
 #include "engine/devtools/free_camera_api.h"
 #include "engine/maps/map_runtime.h"
 #include "engine/math/precise_capture.h"
-#include "engine/math/geometry_state.h"
 #include "engine/player/harry_states.h"
 #include "engine/player/player.h"
 #include "engine/world/held_item.h"
 #include "engine/world/runtime_pickups.h"
-#include "engine/screens/paper_map_view.h"
 #include "engine/scripting/saved_map_vars.h"
 #include "features/coop/coop_comms.h"
 #include "features/coop/coop_data.h"
@@ -69,11 +67,9 @@
 #include "render/frame/frame.h"
 #include "render/decals/pc_decals.h"
 #include "render/overlay/overlay.h"
-#include "render/scene/scene.h"
 
 extern "C" void WorldGfx_PartnerDraw(void* bones, const char* glb, std::int32_t shift, std::int32_t held_item,
                                      std::int32_t light, std::int32_t hide_head);
-extern "C" int Pc_Options_RequestLeave(void);
 extern "C" void Combat_WeaponEffectSpawn(std::int32_t attack, std::int16_t rot_y, std::int16_t rot_x,
                                          sh::entities::BoneCoord* bones);
 extern "C" void Sfx_WithFlagsAndPitchPlay(int sfx, const std::int32_t* position, std::int32_t volume,
@@ -577,15 +573,7 @@ void Session::world_frame(std::uint64_t now) {
 
 // The world goes on under the screen as play runs it, without the player's input; nothing of it is drawn.
 void Session::world_under_screen() {
-    sh::frame::Frame& lists = sh::frame::frame();
-    const std::uint64_t mark = lists.next_seq();
-    std::vector<sh::scene::PrelitMesh>& meshes = sh::scene::current_frame().prelit;
-    const std::size_t kept = meshes.size();
-    const sh::math::GeometryState view = sh::math::geometry();
     sh::gameflow::game::update_world_under_screen();
-    sh::math::geometry() = view;
-    lists.discard_since(mark);
-    if (meshes.size() > kept) meshes.erase(meshes.begin() + static_cast<std::ptrdiff_t>(kept), meshes.end());
 
     // A player who is out and watches opens the map and the inventory as he likes.
     if (gs::chara_health(0) > 0 || (dead_ && watching_ >= 0)) {
@@ -593,13 +581,7 @@ void Session::world_under_screen() {
         return;
     }
     // Dying under a screen: it closes as Cancel would (as soon as it can), so he falls in the world.
-    bool asked = false;
-    switch (gs::game_state()) {
-        case gs::GameState::InventoryScreen: asked = sh::inventory::game::leave_item_screen(); break;
-        case gs::GameState::PaperMapScreen: asked = sh::screens::leave_paper_map_screen(); break;
-        case gs::GameState::OptionScreen: asked = Pc_Options_RequestLeave() != 0; break;
-        default: break;
-    }
+    const bool asked = sh::gameflow::game::close_screen(true);
     if (asked && !closing_screen_) {
         closing_screen_ = true;
         SH_LOG_INFO(NET, "[COOP] dying under a screen (game state %d): it closes", static_cast<int>(gs::game_state()));

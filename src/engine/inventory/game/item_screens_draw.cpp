@@ -15,6 +15,7 @@
 #include "engine/game_state/game_state_inventory.h"
 #include "engine/game_state/save_record.h"
 #include "engine/game_state/session.h"
+#include "engine/gameflow/game/world_under_screen.h"
 #include "engine/inventory/game/inventory_host.h"
 #include "engine/inventory/game/item_stage.h"
 #include "engine/inventory/item_carousel.h"
@@ -216,10 +217,9 @@ void Gfx_Items_PickupInit(int item) {
 }
 
 std::int32_t Gfx_PickupItemAnimate(int item) {
-    // A multiplayer game keeps the world running and drawn: the item turns over it, and the view of the world is
-    // given back after it.
-    const auto keep_running = sh::coop::link().keep_world_running;
-    const bool shared = keep_running != nullptr && keep_running();
+    // A multiplayer game, or a mod's choice, keeps the world running and drawn: the item turns over it, and the view of
+    // the world is given back after it.
+    const bool shared = sh::gameflow::game::world_keeps_running();
     const sh::math::GeometryState world_view = sh::math::geometry();
     inv::ItemStage& stage = inv::item_stage();
     // The world is frozen behind the item (the pause flag holds the world's draw, the last frame is presented again)

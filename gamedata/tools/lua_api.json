@@ -1965,6 +1965,10 @@
       "signature": "sh.game.brightness() -> value",
       "description": "The brightness setting."
     },
+    "sh.game.close_screen": {
+      "signature": "sh.game.close_screen() -> bool",
+      "description": "Closes the open inventory or paper map as Cancel would. False when neither is open or it cannot close yet (it still opens, a command runs): ask again on the next on_update. With sh.game.live_screens, a handler of player.damage closes the screen when the player is hit."
+    },
     "sh.game.cutscene": {
       "signature": "sh.game.cutscene() -> bool",
       "description": "True while a cutscene or an event holds the player (the cutscene flag or the letterbox bars); false in free play."
@@ -1996,6 +2000,10 @@
     "sh.game.gravity_speed": {
       "signature": "sh.game.gravity_speed() -> q12",
       "description": "The fall speed gravity adds per tick."
+    },
+    "sh.game.live_screens": {
+      "signature": "sh.game.live_screens([on]) -> bool",
+      "description": "Keeps the world running under the inventory, the paper map, examined pictures, pickups and messages in single player, as in multiplayer: the monsters go on moving and strike under the inventory and the map (while a message holds the player still they may wait until it closes), and a player who dies under a screen has it closed. The pause and the options still stop the world, and a cutscene plays as in the original. Off at the start (the original game stops there); set it once, for instance in on_boot. Not saved. In multiplayer the world always runs and this changes nothing. Returns the setting, also without an argument."
     },
     "sh.game.npc_flags": {
       "signature": "sh.game.npc_flags() -> value",

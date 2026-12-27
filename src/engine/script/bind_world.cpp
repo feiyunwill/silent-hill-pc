@@ -108,6 +108,21 @@ int l_cutscene(lua_State* L) {
     return 1;
 }
 
+int l_live_screens(lua_State* L) {
+    WorldQueryHost* h = world(L, "sh.game.live_screens");
+    if (!lua_isnoneornil(L, 1)) {
+        if (!lua_isboolean(L, 1)) return luaL_error(L, "sh.game.live_screens: true or false expected");
+        h->set_live_screens(lua_toboolean(L, 1) != 0);
+    }
+    lua_pushboolean(L, h->live_screens() ? 1 : 0);
+    return 1;
+}
+
+int l_close_screen(lua_State* L) {
+    lua_pushboolean(L, world(L, "sh.game.close_screen")->close_screen() ? 1 : 0);
+    return 1;
+}
+
 int l_flashlight_lit(lua_State* L) {
     lua_pushboolean(L, sh::game::session().system.environment.flashlight_on != 0 ? 1 : 0);
     return 1;
@@ -284,6 +299,8 @@ void install_world_family(lua_State* L, Host* host) {
     set_in_group(L, "game", "screen_step", l_screen_step, host);
     set_in_group(L, "game", "state_step", l_state_step, host);
     set_in_group(L, "game", "cutscene", l_cutscene, host);
+    set_in_group(L, "game", "live_screens", l_live_screens, host);
+    set_in_group(L, "game", "close_screen", l_close_screen, host);
     set_in_group(L, "light", "flashlight_lit", l_flashlight_lit, host);
     set_in_group(L, "player", "facing", l_facing, host);
     set_in_group(L, "world", "walkable", l_walkable, host);

@@ -5,6 +5,7 @@
 
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/game_state_world.h"
+#include "engine/gameflow/game/world_under_screen.h"
 #include "engine/hooks/hook_bus.h"
 #include "engine/ids/ids.h"
 #include "engine/log/sh_log.h"
@@ -248,6 +249,9 @@ public:
     }
     int difficulty() override { return gs::save_difficulty(); }
     int player_facing() override { return gs::chara_rotation(0).y & 0xFFF; }
+    void set_live_screens(bool on) override { sh::gameflow::game::set_live_screens(on); }
+    bool live_screens() override { return sh::gameflow::game::live_screens(); }
+    bool close_screen() override { return sh::gameflow::game::close_screen(false); }
 
     bool walkable(int x, int z, const int* from, int* ground_y) override {
         int y = 0;

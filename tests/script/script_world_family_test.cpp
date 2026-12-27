@@ -26,6 +26,11 @@ struct FakeWorld final : sh::script::WorldQueryHost {
     bool game = true;
     int diff = 1;
     std::vector<std::string> spawns;
+    bool live = false;
+    int closes = 0;
+    void set_live_screens(bool on) override { live = on; }
+    bool live_screens() override { return live; }
+    bool close_screen() override { return ++closes > 1; }
     bool in_game() override { return game; }
     int difficulty() override { return diff; }
     int player_facing() override { return 4096 + 1024; }
@@ -175,3 +180,39 @@ end
     fs::remove_all(root, ec);
 }
 
+SH_TEST(script_game_live_screens) {
+    const fs::path root = fs::path(SH_PROJECT_ROOT) / ".tmp" / "script" / "live_screens";
+    fs::remove_all(root);
+    fs::create_directories(root / "scripts");
+    std::ofstream(root / "scripts" / "game.lua", std::ios::binary) << R"(
+function on_boot()
+  sh.log("start " .. tostring(sh.game.live_screens()))
+  sh.log("on " .. tostring(sh.game.live_screens(true)))
+  sh.log("read " .. tostring(sh.game.live_screens()))
+  if pcall(sh.game.live_screens, 1) then sh.log("BAD number") end
+  sh.log("close " .. tostring(sh.game.close_screen()) .. " " .. tostring(sh.game.close_screen()))
+  sh.log("done")
+end
+)";
+    FakeWorld world;
+    sh::script::set_world_query_host(&world);
+    std::string all;
+    sh::script::HostConfig c;
+    c.gamedata_dir = root;
+    c.log = [&all](int, const std::string& m) { all += m + "\n"; };
+    {
+        sh::script::Host host(c);
+        SH_CHECK(host.load().value());
+        host.on_boot();
+    }
+    sh::script::set_world_query_host(nullptr);
+    const auto has = [&](const char* text) { return all.find(text) != std::string::npos; };
+    SH_CHECK(has("start false"));
+    SH_CHECK(has("on true"));
+    SH_CHECK(has("read true"));
+    SH_CHECK(has("close false true"));
+    SH_CHECK(world.live);
+    if (!has("done") || has("BAD")) ::sh::test::record_failure(__FILE__, __LINE__, all.c_str());
+    std::error_code ec;
+    fs::remove_all(root, ec);
+}

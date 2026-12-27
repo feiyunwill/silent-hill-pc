@@ -95,6 +95,32 @@ Pickups live while the map is loaded: every map load starts from an empty list, 
 
 `sh.world.pickup_take(id)` opens a pickup's question at once, wherever the player stands: the end of a scene hands the player its item with the game's own prompt (the item's model, Yes and No). It starts as soon as no map event runs and the player is free; the pickup's flag tells afterwards whether it was taken.
 
+### The world under the inventory and the map
+
+The original game stops while the inventory, the paper map or most messages are open, and so does single player here; in multiplayer the world goes on under them. A mod can ask for the multiplayer behaviour in single player too:
+
+```lua
+-- scripts/main.lua ("scripts": true, "gameplay": true in mod.json)
+local hit = false
+
+function on_boot()
+    sh.game.live_screens(true)   -- since engine 1.5.2
+end
+
+-- Optional: being hit closes the inventory or the map.
+sh.hooks.on("player.damage", function() hit = true end, {id = "close_on_hit"})
+
+function on_update()
+    if hit and (sh.game.screen() == "InGame" or sh.game.close_screen()) then hit = false end
+end
+```
+
+- Under the inventory and the paper map the monsters come on and strike. A player who dies under a screen has it closed, and the game over follows.
+- Under a message or a pickup's question the monsters go on moving too. While the message holds the player still they gather around him and may wait with their blows until it closes, as in multiplayer.
+- The pause and the options still stop the world, and a cutscene plays as in the original.
+- The setting is off when the game starts, lives until the game exits or a script switches it off, and is not saved. In multiplayer it changes nothing: the world always runs there.
+- `game.tick` comes only in the game itself, not under the inventory or the paper map: what has to go on there (a poison, a timer) counts its time in `on_update`.
+
 ### The camera in play
 
 In play the camera belongs to the game's zone selection: every camera update it picks the zone the character stands in and moves by that zone's rule. There are three ways to have another camera, and they differ in who holds it.

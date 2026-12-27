@@ -171,6 +171,11 @@ public:
     // A character by id ("Groaner") at (x, z) facing `rot` (Q12) with an AI ("auto", "full", "fallback", "none")
     // and an entry state (-1 the character's own); the slot, or -1 with `err` filled.
     virtual int spawn(const char* chara, int x, int z, int rot, const char* ai, int state, char* err, int errCap) = 0;
+    // The world goes on under the inventory, the map and the messages of a game alone.
+    virtual void set_live_screens(bool) {}
+    virtual bool live_screens() { return false; }
+    // The open inventory or map closes as Cancel would; false when it does not (none is open, it cannot yet).
+    virtual bool close_screen() { return false; }
 };
 void set_world_query_host(WorldQueryHost* host);
 

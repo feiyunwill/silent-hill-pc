@@ -52,6 +52,7 @@
 #include "engine/gameflow/frame_cheats.h"
 #include "engine/gameflow/frame_gate.h"
 #include "engine/gameflow/freeze_latch.h"
+#include "engine/gameflow/game/world_under_screen.h"
 #include "engine/gameflow/main_frame.h"
 #include "engine/gameflow/packet_arena.h"
 #include "engine/gameflow/scene_owner.h"
@@ -467,7 +468,12 @@ const FrameHook kFrameHooks[] = {
     {"game_script", [] { ShScript_OnUpdate(); }},
     {"mod_hooks", [] { sh::hooks::game_frame_tick(); }},
     // A multiplayer session's network and shared world; returns at once when none is open.
-    {"coop", [] { sh::features::coop::frame(); }},
+    // After it the world of a game alone under the inventory and the map, when a mod's script asks for it.
+    {"coop",
+     [] {
+         sh::features::coop::frame();
+         sh::gameflow::game::live_screens_frame();
+     }},
 
     {"pad_read", [] { sh::loop::pad_read(); }},
     {"replay_pad",

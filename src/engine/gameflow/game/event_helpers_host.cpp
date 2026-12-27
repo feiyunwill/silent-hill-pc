@@ -20,6 +20,7 @@
 #include "engine/gameflow/flow_data.h"
 #include "engine/gameflow/game/game_link.h"
 #include "engine/gameflow/game/step_hosts.h"
+#include "engine/gameflow/game/world_under_screen.h"
 #include "engine/gameflow/map_event_state.h"
 #include "engine/log/sh_log.h"
 #include "engine/player/player.h"
@@ -46,11 +47,8 @@ public:
     }
 };
 
-// A multiplayer game: no pickup stops time or holds the picture, since the partners' worlds go on.
-bool shared_world() {
-    const auto keep_running = sh::coop::link().keep_world_running;
-    return keep_running != nullptr && keep_running();
-}
+// No pickup stops time or holds the picture where the world goes on under it (a multiplayer game, a mod's choice).
+bool shared_world() { return link::world_keeps_running(); }
 
 // The prompt messages of the shared message table by name (pickups.json): their numbers in the table.
 int shared_message(const std::string& name) {

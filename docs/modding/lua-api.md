@@ -6,7 +6,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 
 **Units.** Positions and lengths are Q12 integers (4096 = 1 m, Y grows downwards), angles Q12 (4096 = a full turn), times Q12 seconds, health Q12 (409600 = 100), unless a line says otherwise. A character is its slot number: 0 the player, 1 and up the others. Items, flags, characters, sounds and messages are given by name.
 
-**Coverage.** 1203 functions are listed, 1203 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
+**Coverage.** 1205 functions are listed, 1205 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
 
 ## Contents
 
@@ -30,7 +30,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 - [`sh.entity`](#shentity) — 244 of 244 described
 - [`sh.event`](#shevent) — 34 of 34 described
 - [`sh.flag`](#shflag) — 5 of 5 described
-- [`sh.game`](#shgame) — 31 of 31 described
+- [`sh.game`](#shgame) — 33 of 33 described
 - [`sh.hooks`](#shhooks) — 5 of 5 described
 - [`sh.input`](#shinput) — 15 of 15 described
 - [`sh.item`](#shitem) — 4 of 4 described
@@ -892,6 +892,7 @@ The state of the game: screens, difficulty, timing.
 | `sh.game.active_buffer() -> value` | Which of the two frame buffers is active (read only). |
 | `sh.game.bgm_idx() -> idx` | The current music track. |
 | `sh.game.brightness() -> value` | The brightness setting. |
+| `sh.game.close_screen() -> bool` | Closes the open inventory or paper map as Cancel would. False when neither is open or it cannot close yet (it still opens, a command runs): ask again on the next on_update. With sh.game.live_screens, a handler of player.damage closes the screen when the player is hit. |
 | `sh.game.cutscene() -> bool` | True while a cutscene or an event holds the player (the cutscene flag or the letterbox bars); false in free play. |
 | `sh.game.delta_time() -> dt` | The frame's time step, Q12 seconds. |
 | `sh.game.delta_time_raw() -> value` | The frame's raw time step, Q12 seconds (read only). |
@@ -901,6 +902,7 @@ The state of the game: screens, difficulty, timing.
 | `sh.game.fix_second_newspaper() -> value` | Always 1: the second newspaper's flag is always set now. Kept for mods written for 1.1. |
 | `sh.game.frame_end() -> value` | 1 when this update ends a frame of the original game (30 a second in play; every update at fps_cap 30, in scenes and menus), else 0 (read only). What the original did once a frame runs on the updates where this is 1, or starts on the update after one. |
 | `sh.game.gravity_speed() -> q12` | The fall speed gravity adds per tick. |
+| `sh.game.live_screens([on]) -> bool` | Keeps the world running under the inventory, the paper map, examined pictures, pickups and messages in single player, as in multiplayer: the monsters go on moving and strike under the inventory and the map (while a message holds the player still they may wait until it closes), and a player who dies under a screen has it closed. The pause and the options still stop the world, and a cutscene plays as in the original. Off at the start (the original game stops there); set it once, for instance in on_boot. Not saved. In multiplayer the world always runs and this changes nothing. Returns the setting, also without an argument. |
 | `sh.game.npc_flags() -> value` | The scene's character flag word. |
 | `sh.game.screen() -> name` | The top-level screen by name ("InGame", "MainMenu"). |
 | `sh.game.screen_prev() -> name` | The top-level screen before the current one, by name. |
